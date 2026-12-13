@@ -1,0 +1,44 @@
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, File, Query, UploadFile, status
+
+from app.api.deps import get_app_settings, get_document_service
+from app.core.config import Settings
+from app.models.document import DocumentDetail, DocumentList, DocumentRead
+from app.services.documents import DocumentService
+
+router = APIRouter(prefix="/documents", tags=["documents"])
+Service = Annotated[DocumentService, Depends(get_document_service)]
+
+
+# Plain ``def`` routes run in a thread pool, so parsing does not block the server.
+@router.post("", response_model=DocumentRead, status_code=status.HTTP_201_CREATED)
+def upload_document(file: Annotated[UploadFile, File()], service: Service):
+    return service.upload(file.filename, file.content_type, file.file)
+
+
+@router.get("", response_model=DocumentList)
+def list_documents(
+    service: Service,
+    settings: Annotated[Settings, Depends(get_app_settings)],
+    limit: Annotated[int, Query(ge=1, le=200)] = 100,
+    offset: Annotated[int, Query(ge=0)] = 0,
+):
+    items, total = service.list_page(limit, offset)
+    return DocumentList(
+        items=[DocumentRead.model_validate(item) for item in items],
+        total=total,
+        max_upload_bytes=settings.max_upload_bytes,
+    )
+
+
+@router.get("/{document_id}", response_model=DocumentDetail)
+def get_document(document_id: UUID, service: Service):
+    fields = DocumentRead.model_validate(service.get(document_id)).model_dump()
+    return DocumentDetail(**fields, chunk_count=service.chunk_count(document_id))
+
+
+@router.delete("/{document_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_document(document_id: UUID, service: Service) -> None:
+    service.delete(document_id)

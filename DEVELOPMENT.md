@@ -29,6 +29,34 @@ npm run lint
 npm run build
 ```
 
+## Ingestion settings
+
+Set in `.env`; defaults are shown in `.env.example`.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `MAX_UPLOAD_MB` | 10 | Largest file accepted (1 to 100) |
+| `MAX_PDF_PAGES` | 1000 | Longer PDFs are marked failed |
+| `CHUNK_SIZE` | 1000 | Characters per chunk |
+| `CHUNK_OVERLAP` | 150 | Must be less than half the chunk size |
+| `DATA_DIR` | `backend/data` | Uploads and the SQLite file |
+| `DATABASE_URL` | SQLite in `DATA_DIR` | Any SQLAlchemy URL |
+| `ALLOWED_HOSTS` | `localhost,127.0.0.1` | Host names the API answers to |
+
+Chunk settings apply to new uploads only.
+
+### Database notes
+
+Missing tables are created at startup. There are no migrations yet, so after a
+table definition changes, stop the backend and delete `backend/data/` (this also
+deletes your uploads). Add Alembic before keeping data you care about.
+
+For PostgreSQL, install a driver (`pip install "psycopg[binary]"`) and set
+`DATABASE_URL=postgresql+psycopg://user:password@localhost:5432/ragflow`. This
+path has not been tested.
+
+Run a single backend process: startup treats unfinished work as interrupted.
+
 ## Configuration
 
 Copy `.env.example` to `.env` in the repository root to override backend

@@ -9,7 +9,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Literal
 
-from pydantic import SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -31,20 +31,59 @@ class Settings(BaseSettings):
         "http://localhost:3000",
         "http://127.0.0.1:3000",
     ]
+    # Host headers the API answers to; blocks DNS-rebinding requests.
+    allowed_hosts: Annotated[list[str], NoDecode] = ["localhost", "127.0.0.1"]
 
-    # Reserved for later phases. All optional; SecretStr keeps them out of logs.
-    groq_api_key: SecretStr | None = None
+    # Document ingestion. A relative DATA_DIR is taken from the repository root.
+    data_dir: Path = REPO_ROOT / "backend" / "data"
+    max_upload_mb: int = Field(default=10, ge=1, le=100)
+    max_pdf_pages: int = Field(default=1000, ge=1)
+    max_extracted_chars: int = Field(default=10_000_000, ge=1000)  # PDFs only
+    # Measured in characters. About 1000 suits small embedding models.
+    chunk_size: int = Field(default=1000, ge=100, le=8000)
+    chunk_overlap: int = Field(default=150, ge=0)
+
+    # Unset means SQLite in data_dir. SecretStr keeps passwords out of logs.
     database_url: SecretStr | None = None
+
+    # Reserved for later phases. All optional.
+    groq_api_key: SecretStr | None = None
     qdrant_url: str | None = None
     qdrant_api_key: SecretStr | None = None
 
-    @field_validator("cors_origins", mode="before")
+    @field_validator("cors_origins", "allowed_hosts", mode="before")
     @classmethod
     def split_origins(cls, value: object) -> object:
         """Accept a comma-separated string, e.g. ``CORS_ORIGINS=a,b``."""
         if isinstance(value, str):
             return [item.strip().rstrip("/") for item in value.split(",") if item.strip()]
         return value
+
+    @field_validator("data_dir")
+    @classmethod
+    def anchor_data_dir(cls, value: Path) -> Path:
+        return (REPO_ROOT / value).resolve()
+
+    @model_validator(mode="after")
+    def check_overlap(self) -> "Settings":
+        # Below half the chunk size, every chunk is guaranteed to move forward.
+        if self.chunk_overlap >= self.chunk_size // 2:
+            raise ValueError("CHUNK_OVERLAP must be less than half of CHUNK_SIZE")
+        return self
+
+    @property
+    def upload_dir(self) -> Path:
+        return self.data_dir / "uploads"
+
+    @property
+    def max_upload_bytes(self) -> int:
+        return self.max_upload_mb * 1024 * 1024
+
+    @property
+    def sqlalchemy_url(self) -> str:
+        if self.database_url:
+            return self.database_url.get_secret_value()
+        return f"sqlite:///{(self.data_dir / 'ragflow.db').as_posix()}"
 
 
 @lru_cache

@@ -7,13 +7,94 @@ export interface HealthStatus {
   version: string;
 }
 
-export async function getHealth(): Promise<HealthStatus> {
-  const response = await fetch(`${API_URL}/api/health`, {
-    cache: "no-store",
-    signal: AbortSignal.timeout(5000),
-  });
-  if (!response.ok) {
-    throw new Error(`Health check failed with status ${response.status}`);
+/** Mirrors backend/app/models/document.py. */
+export interface DocumentItem {
+  id: string;
+  original_filename: string;
+  file_type: "pdf" | "txt" | "md";
+  file_size: number;
+  status: "processing" | "ready" | "failed";
+  uploaded_at: string;
+  page_count: number | null;
+  pages_without_text: number | null;
+  error_message: string | null;
+}
+
+export interface DocumentList {
+  items: DocumentItem[];
+  total: number;
+  max_upload_bytes: number;
+}
+
+/** A failed API call, with a message that can be shown to the user. */
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number = 0,
+  ) {
+    super(message);
+    this.name = "ApiError";
   }
-  return response.json();
+}
+
+const UNREACHABLE = "Could not reach the API. Check that the backend is running.";
+
+function toApiError(status: number, body: unknown): ApiError {
+  const message = (body as { error?: { message?: string } } | null)?.error
+    ?.message;
+  return new ApiError(message ?? `Request failed with status ${status}.`, status);
+}
+
+async function request(path: string, init: RequestInit = {}): Promise<Response> {
+  let response: Response;
+  try {
+    response = await fetch(`${API_URL}${path}`, {
+      cache: "no-store",
+      signal: AbortSignal.timeout(15000),
+      ...init,
+    });
+  } catch {
+    throw new ApiError(UNREACHABLE);
+  }
+  if (!response.ok) {
+    throw toApiError(response.status, await response.json().catch(() => null));
+  }
+  return response;
+}
+
+export async function getHealth(): Promise<HealthStatus> {
+  return (await request("/api/health")).json();
+}
+
+export async function listDocuments(): Promise<DocumentList> {
+  return (await request("/api/documents?limit=200")).json();
+}
+
+export async function deleteDocument(id: string): Promise<void> {
+  await request(`/api/documents/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+  });
+}
+
+/** Uses XMLHttpRequest because fetch cannot report upload progress. */
+export function uploadDocument(
+  file: File,
+  onProgress: (fraction: number) => void,
+): Promise<DocumentItem> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", `${API_URL}/api/documents`);
+    xhr.responseType = "json";
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable) onProgress(event.loaded / event.total);
+    };
+    xhr.onload = () => {
+      if (xhr.status === 201) resolve(xhr.response as DocumentItem);
+      else reject(toApiError(xhr.status, xhr.response));
+    };
+    xhr.onerror = () => reject(new ApiError(UNREACHABLE));
+    const form = new FormData();
+    form.append("file", file);
+    xhr.send(form);
+  });
 }

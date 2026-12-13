@@ -6,25 +6,41 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.trustedhost import TrustedHostMiddleware
+from sqlalchemy.orm import sessionmaker
 
 from app import __version__
+from app.api.errors import register_error_handlers
 from app.api.router import api_router
-from app.core.config import get_settings
+from app.core.config import Settings, get_settings
 from app.core.logging import configure_logging
-from app.core.middleware import add_request_logging
+from app.core.middleware import RequestGuardMiddleware, add_request_logging
+from app.db.session import build_engine
+from app.db.tables import Base
+from app.services.documents import DocumentService
+from app.services.storage import FileStorage
 
 logger = logging.getLogger("app")
 
 
-def create_app() -> FastAPI:
-    settings = get_settings()
+def create_app(settings: Settings | None = None) -> FastAPI:
+    settings = settings or get_settings()
     configure_logging(settings.log_level, settings.log_format)
 
     @asynccontextmanager
-    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        engine = build_engine(settings.sqlalchemy_url)
+        Base.metadata.create_all(engine)  # creates missing tables; no migrations yet
+        app.state.session_factory = sessionmaker(engine, expire_on_commit=False)
+        app.state.storage = FileStorage(settings.upload_dir)
+        with app.state.session_factory() as session:
+            DocumentService(session, app.state.storage, settings).recover()
         logger.info("application started", extra={"environment": settings.environment})
-        yield
-        logger.info("application stopped")
+        try:
+            yield
+        finally:
+            engine.dispose()
+            logger.info("application stopped")
 
     is_production = settings.environment == "production"
     app = FastAPI(
@@ -35,12 +51,20 @@ def create_app() -> FastAPI:
         redoc_url=None,
         openapi_url=None if is_production else "/openapi.json",
     )
+    app.state.settings = settings
+    register_error_handlers(app)
+    # The last middleware added is the outermost layer.
+    app.add_middleware(
+        RequestGuardMiddleware,
+        allowed_origins=settings.cors_origins,
+        max_upload_bytes=settings.max_upload_bytes,
+    )
     add_request_logging(app)
-    # Added last so it is the outermost layer. Widen methods as endpoints are added.
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=settings.allowed_hosts)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,
-        allow_methods=["GET"],
+        allow_methods=["GET", "POST", "DELETE"],
         allow_headers=["Content-Type"],
     )
     app.include_router(api_router)
