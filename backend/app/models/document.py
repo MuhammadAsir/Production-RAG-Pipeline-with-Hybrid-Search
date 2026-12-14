@@ -19,6 +19,21 @@ class DocumentStatus(StrEnum):
     FAILED = "failed"
 
 
+class OcrStatus(StrEnum):
+    OFFERED = "offered"  # damaged pages found; not asked for yet
+    PENDING = "pending"
+    RUNNING = "running"
+    COMPLETED = "completed"
+    FAILED = "failed"
+
+
+class OcrState(BaseModel):
+    status: OcrStatus
+    damaged_pages: int
+    done_pages: int
+    error_message: str | None
+
+
 class DocumentRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -32,6 +47,7 @@ class DocumentRead(BaseModel):
     pages_without_text: int | None
     error_message: str | None
     index: IndexState | None = None  # null until the text has been extracted
+    ocr: OcrState | None = None  # null unless the PDF has damaged pages
 
 
 class DocumentDetail(DocumentRead):

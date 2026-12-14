@@ -9,6 +9,7 @@ import threading
 import traceback
 from collections.abc import Callable
 from datetime import timedelta
+from typing import TYPE_CHECKING
 from uuid import UUID
 
 from sqlalchemy.orm import Session, sessionmaker
@@ -19,6 +20,9 @@ from app.rag.text import embedding_text
 from app.rag.vector_store import VectorRecord, VectorStore, VectorStoreUnavailable
 from app.rag.windows import split_windows
 from app.repositories.index import IndexRepository, now, pending_row
+
+if TYPE_CHECKING:
+    from app.services.ocr import OcrRunner
 
 logger = logging.getLogger("app.indexing")
 
@@ -75,7 +79,7 @@ class Indexer:
 
     def run_once(self) -> bool:
         """Do one unit of work. False when there is nothing to do now."""
-        cleaned = self._clean_up()
+        cleaned = self.clean_up()
         with self.sessions() as session:
             repository = IndexRepository(session)
             document_id = repository.next_pending()
@@ -94,7 +98,8 @@ class Indexer:
         self._index(document_id)
         return True
 
-    def _clean_up(self) -> bool:
+    def clean_up(self) -> bool:
+        """Remove vectors that are no longer wanted. Also used between OCR pages."""
         with self.sessions() as session:
             document_ids = IndexRepository(session).cleanups()
         removed = False
@@ -143,7 +148,7 @@ class Indexer:
 
         for start in range(0, len(chunks), self.batch_size):
             # Handle deletions between batches, then make sure ours still exists.
-            self._clean_up()
+            self.clean_up()
             if self.should_stop() or not self._exists(document_id):
                 return  # an interrupted row is re-queued at the next start
             batch = chunks[start : start + self.batch_size]
@@ -169,7 +174,7 @@ class Indexer:
                 with self.sessions() as session:
                     IndexRepository(session).add_cleanup(document_id)
                     session.commit()
-                self._clean_up()
+                self.clean_up()
                 return
 
         # Drop leftovers from an earlier run that produced more chunks.
@@ -179,7 +184,7 @@ class Indexer:
         self.store.delete_other_versions(document_id)
         self._update(document_id, status=IndexStatus.COMPLETED, attempts=0, error_message=None)
         self.problem = None
-        self._clean_up()
+        self.clean_up()
         logger.info("document indexed", extra={"document_id": document_id, "chunks": len(chunks)})
 
     def _record_failure(self, document_id: UUID) -> None:
@@ -215,13 +220,18 @@ class Indexer:
 class IndexWorker:
     """One background thread. Its queue is the database, so it survives restarts."""
 
-    def __init__(self, indexer: Indexer, *, idle_seconds: float = 2.0) -> None:
+    def __init__(
+        self, indexer: Indexer, ocr: "OcrRunner | None" = None, *, idle_seconds: float = 2.0
+    ) -> None:
         self.indexer = indexer
+        self.ocr = ocr
         self.idle_seconds = idle_seconds
         self._wake = threading.Event()
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._run, name="indexer", daemon=True)
         indexer.should_stop = self._stop.is_set
+        if ocr:
+            ocr.should_stop = self._stop.is_set
 
     def start(self) -> None:
         self._thread.start()
@@ -237,8 +247,14 @@ class IndexWorker:
 
     def _run(self) -> None:
         self._guarded(self.indexer.reconcile)
+        if self.ocr:
+            self._guarded(self.ocr.reconcile)
         while not self._stop.is_set():
-            if not self._guarded(self.indexer.run_once):
+            # OCR is slow, so it only runs when nothing is waiting to be indexed.
+            busy = self._guarded(self.indexer.run_once)
+            if not busy and self.ocr:
+                busy = self._guarded(self.ocr.run_once)
+            if not busy:
                 self._wake.wait(self.idle_seconds)
                 self._wake.clear()
 

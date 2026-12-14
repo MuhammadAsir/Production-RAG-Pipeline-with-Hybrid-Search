@@ -8,5 +8,6 @@ Proposed order. Each phase is reviewed before the next begins.
 4. **Evaluation baseline**: question set, recall@k and MRR.
 5. **Hybrid retrieval**: BM25, RRF and cross-encoder reranking (done, built before
    item 4); still to be measured against the baseline.
-6. **Answering** (done): Groq generation, citations, chat UI.
+6. **Answering** (done): Groq generation, citations, chat UI. Optional OCR for
+   damaged Bengali PDFs was added afterwards.
 7. **Hardening**: authentication, deployment.

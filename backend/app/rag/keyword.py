@@ -62,7 +62,7 @@ class KeywordIndex:
     ) -> None:
         """Hold exactly these documents. ``load`` returns (chunk index, text) pairs.
 
-        A document's chunks never change once it is ready, so only new ids are read.
+        Only ids not held yet are read. Call ``discard`` if a document's chunks change.
         """
         wanted = set(document_ids)
         with self._lock:
@@ -70,6 +70,12 @@ class KeywordIndex:
                 self._remove(document_id)
             for document_id in wanted - set(self._documents):
                 self._add(document_id, load(document_id))
+
+    def discard(self, document_id: UUID) -> None:
+        """Forget a document whose chunks changed; the next ``sync`` reads it again."""
+        with self._lock:
+            if document_id in self._documents:
+                self._remove(document_id)
 
     def search(
         self, query: str, limit: int, document_ids: Sequence[UUID] | None = None

@@ -98,6 +98,10 @@ class Settings(BaseSettings):
         return self.data_dir / "models"
 
     @property
+    def tessdata_dir(self) -> Path:
+        return self.data_dir / "tessdata"  # optional OCR language data
+
+    @property
     def qdrant_path(self) -> Path:
         return self.data_dir / "qdrant"
 

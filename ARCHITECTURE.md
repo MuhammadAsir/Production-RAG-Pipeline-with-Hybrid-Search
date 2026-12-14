@@ -209,6 +209,17 @@ question -> the search above (top 5) -> numbered sources -> Groq -> check citati
 | --- | --- | --- |
 | `POST /api/chat` (`question`, `document_ids`) | 200, `answered`, `answer`, `citations`, `model`, `reranked`, `unindexed_documents` | 403, 422, 429, 502, 503 |
 
+- **Named pages** (`rag/pages.py`): if the question names a page, its chunks are
+  read from SQLite instead of searching. Chunks may span pages (inner page
+  boundaries are not stored), so those wholly on a named page are chosen first,
+  each document takes turns for the space, and every passage is sent with its
+  page range. The response adds `pages` and `notice`.
+- **Formulas** (`rag/formulas.py`): for sources on OCR'd pages, asymptotic
+  expressions are read from the stored PDF's text layer when the question is
+  answered, superscripts written `^` and subscripts `_`. They are sent per page as
+  `pdf_formulas`; nothing is stored or re-indexed. A complexity question that names
+  no page, over passages with two or more expressions, gets a `notice` set by the
+  backend rather than relying on the model.
 - **Client** (`rag/generation.py`): one `httpx` call with low reasoning effort and
   a strict JSON schema, `{found, answer, sources}`. Provider errors become fixed messages;
   the key, prompt and response body are never logged.
@@ -220,6 +231,27 @@ question -> the search above (top 5) -> numbered sources -> Groq -> check citati
   from SQLite. Unknown numbers are removed.
 - **Not found:** no passages (the model is not called), `found: false`, or no
   valid number. No score threshold is used: reranker scores are not calibrated.
+
+### OCR for damaged pages (built)
+
+- **Detection** (`rag/ocr.py`): a Bengali vowel sign or hasanta with no Bengali
+  letter before it cannot occur in correct text. A page with at least 2, making
+  up 0.5% of its Bengali characters, is flagged. Extraction is unchanged.
+- **Engine:** Tesseract as built into PyMuPDF, `ben+eng` at 300 dpi, language
+  data in `DATA_DIR/tessdata`. It drops most spaces between Bengali words, so
+  they are rebuilt from the letter positions.
+- **Job** (`services/ocr.py`, table `ocr_jobs`): offered at upload, run on
+  request by the index worker when no indexing waits. Deletions are handled
+  between pages; an interrupted job starts again.
+- **Result:** flagged pages are replaced, page numbers kept, the document is
+  chunked again, its old vectors and keyword entries are removed and it is
+  indexed again.
+
+| Method and path | Success | Errors |
+| --- | --- | --- |
+| `POST /api/documents/{id}/ocr` | 202, document | 403, 404, 409, 422, 503 |
+
+Document responses carry an `ocr` object, or `null` if no page was flagged.
 
 ## Planned RAG architecture
 

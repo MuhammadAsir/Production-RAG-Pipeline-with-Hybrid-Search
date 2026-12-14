@@ -15,6 +15,13 @@ export interface IndexState {
   error_message: string | null;
 }
 
+export interface OcrState {
+  status: "offered" | "pending" | "running" | "completed" | "failed";
+  damaged_pages: number;
+  done_pages: number;
+  error_message: string | null;
+}
+
 export interface IndexOverview {
   model_available: boolean;
   problem: string | null;
@@ -32,6 +39,8 @@ export interface DocumentItem {
   pages_without_text: number | null;
   error_message: string | null;
   index: IndexState | null;
+  /** Set only for PDFs with damaged pages. */
+  ocr: OcrState | null;
 }
 
 export interface DocumentList {
@@ -80,6 +89,9 @@ export interface ChatResponse {
   answer: string;
   citations: Citation[];
   unindexed_documents: number;
+  /** PDF pages the question named; empty for an ordinary question. */
+  pages: number[];
+  notice: string | null;
 }
 
 /** A failed API call, with a message that can be shown to the user. */
@@ -139,6 +151,13 @@ export async function indexDocument(id: string): Promise<void> {
   });
 }
 
+/** Read the damaged pages of a PDF with OCR, in the background. */
+export async function runOcr(id: string): Promise<void> {
+  await request(`/api/documents/${encodeURIComponent(id)}/ocr`, {
+    method: "POST",
+  });
+}
+
 export async function getIndexStatus(): Promise<IndexOverview> {
   return (await request("/api/index/status")).json();
 }
@@ -157,11 +176,18 @@ export async function searchDocuments(
   return response.json();
 }
 
-export async function askQuestion(question: string): Promise<ChatResponse> {
+/** Without a document id, every document is asked. */
+export async function askQuestion(
+  question: string,
+  documentId?: string,
+): Promise<ChatResponse> {
   const response = await request("/api/chat", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ question }),
+    body: JSON.stringify({
+      question,
+      document_ids: documentId ? [documentId] : undefined,
+    }),
     // Search, then the model's reply.
     signal: AbortSignal.timeout(90000),
   });

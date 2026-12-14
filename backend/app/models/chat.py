@@ -37,3 +37,5 @@ class ChatResponse(BaseModel):
     model: str
     reranked: bool
     unindexed_documents: int
+    pages: list[int] = []  # PDF pages the question named; read directly, not searched
+    notice: str | None = None  # a limit or doubt the reader should know about

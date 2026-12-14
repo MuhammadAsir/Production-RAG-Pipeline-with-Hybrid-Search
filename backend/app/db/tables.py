@@ -3,7 +3,16 @@
 from datetime import datetime, timezone
 from uuid import UUID
 
-from sqlalchemy import BigInteger, DateTime, ForeignKey, String, Text, UniqueConstraint, Uuid
+from sqlalchemy import (
+    JSON,
+    BigInteger,
+    DateTime,
+    ForeignKey,
+    String,
+    Text,
+    UniqueConstraint,
+    Uuid,
+)
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 from sqlalchemy.types import TypeDecorator
 
@@ -76,6 +85,20 @@ class DocumentIndex(Base):
     error_message: Mapped[str | None] = mapped_column(String(500))
     # Not picked up before this time (retry delay, and queue order).
     available_at: Mapped[datetime] = mapped_column(UTCDateTime)
+
+
+class OcrJob(Base):
+    """A PDF with damaged pages: OCR is offered, and run when asked for."""
+
+    __tablename__ = "ocr_jobs"
+
+    document_id: Mapped[UUID] = mapped_column(
+        ForeignKey("documents.id", ondelete="CASCADE"), primary_key=True
+    )
+    status: Mapped[str] = mapped_column(String(16), index=True)
+    damaged_pages: Mapped[list[int]] = mapped_column(JSON)
+    done_pages: Mapped[int] = mapped_column(default=0)
+    error_message: Mapped[str | None] = mapped_column(String(500))
 
 
 class VectorCleanup(Base):

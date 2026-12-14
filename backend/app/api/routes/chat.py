@@ -23,4 +23,5 @@ def chat(body: ChatRequest, request: Request, session: Annotated[Session, Depend
         reranker=state.reranker,
         candidates=state.settings.rerank_candidates,
         top_k=state.settings.chat_top_k,
+        upload_dir=state.settings.upload_dir,
     )

@@ -57,6 +57,11 @@ cd backend
 | `LLM_MODEL` | `openai/gpt-oss-120b` | A Groq model with strict structured output |
 | `CHAT_TOP_K` | 5 | Passages retrieved for an answer (1 to 10) |
 
+## OCR
+
+The default tests use a fake engine. `pytest -m model` also reads a generated
+Bengali page with the real one, after `python -m app.download_ocr`.
+
 ## Ingestion settings
 
 Set in `.env`; defaults are shown in `.env.example`.

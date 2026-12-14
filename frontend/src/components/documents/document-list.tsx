@@ -1,5 +1,6 @@
 import { FileCode, FileText, Trash2 } from "lucide-react";
 import { IndexProgress } from "@/components/documents/index-progress";
+import { OcrStatus } from "@/components/documents/ocr-status";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -25,10 +26,12 @@ export function DocumentList({
   items,
   onDelete,
   onRetry,
+  onRunOcr,
 }: {
   items: DocumentItem[];
   onDelete: (item: DocumentItem) => void;
   onRetry: (item: DocumentItem) => void;
+  onRunOcr: (item: DocumentItem) => void;
 }) {
   return (
     <Card className="py-0">
@@ -53,6 +56,7 @@ export function DocumentList({
                   </p>
                 )}
                 {item.index && <IndexProgress item={item} onRetry={onRetry} />}
+                <OcrStatus item={item} onRun={onRunOcr} />
               </div>
               <Badge variant={status.variant}>{status.label}</Badge>
               <Button

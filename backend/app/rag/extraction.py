@@ -1,4 +1,4 @@
-"""Turn a stored file into text, page by page. No OCR."""
+"""Turn a stored file into text, page by page. OCR is separate: see app.rag.ocr."""
 
 import threading
 from dataclasses import dataclass
@@ -7,9 +7,10 @@ from pathlib import Path
 import pymupdf
 
 from app.models.document import FileType
+from app.rag.ocr import is_damaged
 
 # PyMuPDF is not thread-safe and requests run in a thread pool.
-_PDF_LOCK = threading.Lock()
+PDF_LOCK = threading.Lock()
 pymupdf.TOOLS.mupdf_display_errors(False)
 pymupdf.TOOLS.mupdf_display_warnings(False)
 
@@ -29,11 +30,12 @@ class Extraction:
     pages: list[PageText]  # only pages that contain text
     page_count: int | None = None
     pages_without_text: int | None = None
+    damaged_pages: tuple[int, ...] = ()  # PDF pages that OCR could repair
 
 
 def extract(path: Path, file_type: FileType, *, max_pages: int, max_chars: int) -> Extraction:
     if file_type is FileType.PDF:
-        with _PDF_LOCK:
+        with PDF_LOCK:
             return _extract_pdf(path, max_pages, max_chars)
     # No character cap: a text file cannot expand beyond its upload size.
     return _extract_text(path)
@@ -76,7 +78,8 @@ def _extract_pdf(path: Path, max_pages: int, max_chars: int) -> Extraction:
         raise ExtractionError(
             "No extractable text was found. Scanned PDFs need OCR, which is not supported."
         )
-    return Extraction(pages, page_count, page_count - len(pages))
+    damaged = tuple(page.page_number for page in pages if is_damaged(page.text))
+    return Extraction(pages, page_count, page_count - len(pages), damaged)
 
 
 def _extract_text(path: Path) -> Extraction:

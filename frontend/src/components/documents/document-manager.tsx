@@ -13,6 +13,7 @@ import {
   getIndexStatus,
   indexDocument,
   listDocuments,
+  runOcr,
   uploadDocument,
   type DocumentItem,
   type DocumentList as DocumentListData,
@@ -52,9 +53,13 @@ export function DocumentManager() {
     (item) => item.index?.status === "pending" || item.index?.status === "indexing",
   );
 
-  // Poll only while there is indexing work to watch.
+  const reading = !!data?.items.some(
+    (item) => item.ocr?.status === "pending" || item.ocr?.status === "running",
+  );
+
+  // Poll only while there is indexing or OCR work to watch.
   useEffect(() => {
-    if (!indexing) return;
+    if (!indexing && !reading) return;
     const timer = setInterval(() => {
       void refresh();
       getIndexStatus().then(
@@ -68,12 +73,22 @@ export function DocumentManager() {
       );
     }, 2000);
     return () => clearInterval(timer);
-  }, [indexing, refresh]);
+  }, [indexing, reading, refresh]);
 
   async function retry(item: DocumentItem) {
     setNotice(null);
     try {
       await indexDocument(item.id);
+    } catch (error) {
+      setNotice(message(error));
+    }
+    await refresh();
+  }
+
+  async function readWithOcr(item: DocumentItem) {
+    setNotice(null);
+    try {
+      await runOcr(item.id);
     } catch (error) {
       setNotice(message(error));
     }
@@ -172,6 +187,7 @@ export function DocumentManager() {
         <DocumentList
           items={data.items}
           onRetry={(item) => void retry(item)}
+          onRunOcr={(item) => void readWithOcr(item)}
           onDelete={(item) => {
             setNotice(null);
             setPending(item);

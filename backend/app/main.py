@@ -20,11 +20,14 @@ from app.db.tables import Base
 from app.rag.embeddings import Embedder
 from app.rag.factory import build_embedder, build_reranker, build_vector_store
 from app.rag.generation import Generator, GroqGenerator
+from app.rag.extraction import PDF_LOCK
 from app.rag.keyword import KeywordIndex
+from app.rag.ocr import OcrEngine, TesseractOcr
 from app.rag.reranking import Reranker
 from app.rag.vector_store import VectorStore
 from app.services.documents import DocumentService
 from app.services.indexing import Indexer, IndexWorker
+from app.services.ocr import OcrRunner
 from app.services.storage import FileStorage
 
 logger = logging.getLogger("app")
@@ -36,6 +39,7 @@ def create_app(
     vector_store: VectorStore | None = None,
     reranker: Reranker | None = None,
     generator: Generator | None = None,
+    ocr_engine: OcrEngine | None = None,
 ) -> FastAPI:
     settings = settings or get_settings()
     configure_logging(settings.log_level, settings.log_format)
@@ -46,6 +50,7 @@ def create_app(
     else:
         reranker = None
     generator = generator or GroqGenerator(settings.groq_api_key, settings.llm_model)
+    ocr_engine = ocr_engine or TesseractOcr(settings.tessdata_dir, PDF_LOCK)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -64,9 +69,19 @@ def create_app(
             store,
             batch_size=settings.embedding_batch_size,
         )
-        worker = IndexWorker(indexer)
+        keywords = KeywordIndex()  # built on the first search
+        ocr = OcrRunner(
+            app.state.session_factory,
+            ocr_engine,
+            keywords,
+            settings.upload_dir,
+            settings,
+            between_pages=indexer.clean_up,
+        )
+        worker = IndexWorker(indexer, ocr)
         app.state.embedder, app.state.vector_store = embedder, store
-        app.state.keyword_index = KeywordIndex()  # built on the first search
+        app.state.keyword_index = keywords
+        app.state.ocr_engine, app.state.ocr = ocr_engine, ocr
         app.state.reranker = reranker
         app.state.generator = generator
         app.state.indexer, app.state.worker = indexer, worker

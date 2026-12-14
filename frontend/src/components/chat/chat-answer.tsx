@@ -15,6 +15,17 @@ export function ChatAnswer({ response }: { response: ChatResponse }) {
       <p dir="auto" className="text-sm leading-relaxed whitespace-pre-wrap wrap-anywhere">
         {response.answer}
       </p>
+      {response.pages.length > 0 && (
+        <p className="text-xs text-muted-foreground">
+          Read from PDF {response.pages.length === 1 ? "page" : "pages"}{" "}
+          {response.pages.join(", ")}.
+        </p>
+      )}
+      {response.notice && (
+        <p dir="auto" role="note" className="text-xs text-muted-foreground">
+          {response.notice}
+        </p>
+      )}
       {response.citations.length > 0 && (
         <ul className="flex flex-col gap-1" aria-label="Sources">
           {response.citations.map((citation) => (

@@ -8,7 +8,7 @@ from collections.abc import Sequence
 from datetime import datetime, timezone
 from uuid import UUID
 
-from sqlalchemy import func, select, update
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.db.tables import Document, DocumentChunk, DocumentIndex, VectorCleanup
@@ -115,6 +115,23 @@ class IndexRepository:
             (chunk.document_id, chunk.chunk_index): (chunk, document)
             for chunk, document in self.session.execute(query)
         }
+
+    def chunks_on_pages(
+        self, pages: Sequence[int], document_ids: Sequence[UUID] | None = None
+    ) -> list[tuple[DocumentChunk, Document]]:
+        """Chunks with text from any of these PDF pages, in reading order."""
+        overlaps = [
+            (DocumentChunk.page_start <= page) & (DocumentChunk.page_end >= page) for page in pages
+        ]
+        query = (
+            select(DocumentChunk, Document)
+            .join(Document, Document.id == DocumentChunk.document_id)
+            .where(Document.status == DocumentStatus.READY, or_(*overlaps))
+            .order_by(Document.uploaded_at, Document.id, DocumentChunk.chunk_index)
+        )
+        if document_ids:
+            query = query.where(Document.id.in_(document_ids))
+        return [tuple(row) for row in self.session.execute(query)]
 
     def counts(self) -> dict[str, int]:
         query = select(DocumentIndex.status, func.count()).group_by(DocumentIndex.status)

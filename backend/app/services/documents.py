@@ -12,8 +12,8 @@ from sqlalchemy.orm import Session
 
 from app.core.config import Settings
 from app.core.errors import AppError
-from app.db.tables import Document
-from app.models.document import DocumentRead, DocumentStatus, FileType
+from app.db.tables import Document, OcrJob
+from app.models.document import DocumentRead, DocumentStatus, FileType, OcrState, OcrStatus
 from app.models.index import IndexState
 from app.rag.chunking import chunk_pages
 from app.rag.extraction import ExtractionError, extract
@@ -102,6 +102,14 @@ class DocumentService:
             document.status = DocumentStatus.READY
             # Queued in the same transaction, so a ready document is never forgotten.
             self.session.add(pending_row(document_id))
+            if result.damaged_pages:
+                self.session.add(
+                    OcrJob(
+                        document_id=document_id,
+                        status=OcrStatus.OFFERED,
+                        damaged_pages=list(result.damaged_pages),
+                    )
+                )
             self.session.commit()
             self.on_change()
         except ExtractionError as error:
@@ -130,9 +138,17 @@ class DocumentService:
         """API views of documents, each with its indexing state."""
         states = IndexRepository(self.session).for_documents([d.id for d in documents])
         views = [DocumentRead.model_validate(document) for document in documents]
+        jobs = self.repository.ocr_jobs([d.id for d in documents])
         for view in views:
             if state := states.get(view.id):
                 view.index = IndexState.model_validate(state)
+            if job := jobs.get(view.id):
+                view.ocr = OcrState(
+                    status=job.status,
+                    damaged_pages=len(job.damaged_pages),
+                    done_pages=job.done_pages,
+                    error_message=job.error_message,
+                )
         return views
 
     def reindex(self, document_id: UUID) -> Document:
@@ -144,6 +160,20 @@ class DocumentService:
             self.session.add(pending_row(document_id))
         elif not repository.queue(document_id):
             raise AppError(409, "indexing", "This document is being indexed right now.")
+        self.session.commit()
+        self.on_change()
+        return document
+
+    def request_ocr(self, document_id: UUID, *, available: bool) -> Document:
+        """Queue OCR of the damaged pages, or try a failed run again."""
+        document = self.get(document_id)
+        job = self.session.get(OcrJob, document_id)
+        if job is None or job.status not in (OcrStatus.OFFERED, OcrStatus.FAILED):
+            raise AppError(409, "ocr_not_offered", "OCR is not waiting to run for this document.")
+        if not available:
+            message = "OCR is not installed. Run “python -m app.download_ocr” in the backend folder."
+            raise AppError(503, "ocr_not_installed", message)
+        job.status, job.done_pages, job.error_message = OcrStatus.PENDING, 0, None
         self.session.commit()
         self.on_change()
         return document

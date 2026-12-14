@@ -86,6 +86,29 @@ The dashboard's "Backend status" card should show **Online**. Upload files on
 the Documents page, wait until they show **Searchable**, then use the Search
 page. Documents uploaded before Phase 3 are indexed automatically.
 
+## OCR for damaged Bengali PDFs (optional)
+
+Some PDFs, often made with XeLaTeX, look right in a viewer but store Bengali
+with letters out of order and no spaces. Such pages are flagged when you upload.
+Set OCR up once, from `backend` (about 5 MB, needs internet):
+
+```powershell
+.\.venv\Scripts\python.exe -m app.download_ocr
+```
+
+Then press **Run OCR** under the document. Only flagged pages are read, in the
+background, at about 3 to 6 seconds a page on a 2-core laptop. Everything stays
+on your machine. Documents uploaded before this feature must be deleted and
+uploaded again to be checked.
+
+- **English words, code and formulas on flagged pages suffer.** In one Bengali
+  programming book only 54% of the English words and identifiers survived, and
+  formulas became unreadable. Run OCR when the Bengali matters more.
+- OCR makes mistakes. On one page checked by hand, 53 of 63 Bengali words were
+  exact; before, none were.
+- It cannot be undone, except by deleting and uploading the document again.
+- Fully scanned PDFs are still not supported.
+
 ## Chat
 
 1. Create a free key at <https://console.groq.com/keys>.
@@ -104,6 +127,17 @@ for documents that must stay private.
   the model cites none of them, you are told it was not found.
 - A citation shows which passage the model used, not that it supports every word.
   Open it and check. Page numbers are the PDF's physical pages.
+- Pick one document on the Chat page, or ask across all of them.
+- A question that names a page ("page 10", "পৃষ্ঠা ১০", "pages 4-6") is answered
+  from that page's text, not by searching. Page numbers are the PDF's physical
+  pages, at most 5 per question. Passages can run into the neighbouring page,
+  and a very full page may only be read in part; the answer says so.
+- On pages read by OCR, chat also sends the complexity expressions (`O(...)`,
+  `Θ(...)`, `Ω(...)`) found in the PDF's own text, because OCR garbles them. Other
+  formulas are not recovered, and the Search page still shows the OCR text.
+- If you ask about complexity without naming a page and the passages found give
+  different ones, a warning lists them. It can also appear when you did name the
+  algorithm; check which expression belongs to it.
 - Each question stands alone: follow-ups such as "and for contractors?" do not
   see the earlier question.
 - Groq's free limits are small and can change (in December 2026: 10 requests a
@@ -125,6 +159,7 @@ for documents that must stay private.
 - Keyword matching is exact: it does not link word forms such as "refund" and
   "refunds", or ছুটি and ছুটির. Matching by meaning covers much of that.
 - Scanned PDFs and legacy Bijoy/SutonnyMJ fonts are not supported.
+- For broken Bengali PDF text, see [OCR](#ocr-for-damaged-bengali-pdfs-optional).
 - Bangla text extracted from PDFs can contain broken words. Some PDFs, for
   example ones made with XeLaTeX, also have misplaced vowel signs and missing
   spaces, and search works poorly on them. One proven repair is applied to the
