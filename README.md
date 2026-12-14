@@ -133,11 +133,15 @@ for documents that must stay private.
   pages, at most 5 per question. Passages can run into the neighbouring page,
   and a very full page may only be read in part; the answer says so.
 - On pages read by OCR, chat also sends the complexity expressions (`O(...)`,
-  `Θ(...)`, `Ω(...)`) found in the PDF's own text, because OCR garbles them. Other
-  formulas are not recovered, and the Search page still shows the OCR text.
+  `Θ(...)`, `Ω(...)`) found in the PDF's own text, because OCR garbles them. One is
+  sent only with a passage that holds a garbled expression with the same
+  variables. Other formulas are not recovered, and the Search page still shows the
+  OCR text.
 - If you ask about complexity without naming a page and the passages found give
   different ones, a warning lists them. It can also appear when you did name the
   algorithm; check which expression belongs to it.
+- The passages just before and after the two best ones are sent too, as far as the
+  size limit allows, in place of lower-ranked ones.
 - Each question stands alone: follow-ups such as "and for contractors?" do not
   see the earlier question.
 - Groq's free limits are small and can change (in December 2026: 10 requests a

@@ -14,7 +14,12 @@ from app.models.document import OcrStatus
 from app.models.search import SearchRequest, SearchResult
 from app.rag.embeddings import Embedder
 from app.rag.extraction import PDF_LOCK
-from app.rag.formulas import asks_about_complexity, find_complexities, page_complexities
+from app.rag.formulas import (
+    asks_about_complexity,
+    find_complexities,
+    matching_complexities,
+    page_complexities,
+)
 from app.rag.generation import GenerationError, Generator
 from app.rag.keyword import KeywordIndex
 from app.rag.pages import requested_pages
@@ -33,6 +38,8 @@ Formulas = dict[UUID, dict[int, list[str]]]
 
 # Keeps a request within Groq's free tokens-per-minute limit.
 CONTEXT_TOKEN_BUDGET = 4500
+# The best passages that are sent with the text just before and after them.
+NEIGHBOURS_OF = 2
 
 INSTRUCTIONS = """\
 You answer a question using only the numbered sources in the user message.
@@ -50,10 +57,11 @@ Rules:
 - If the sources come from different files, say which file you are describing.
 - A source marked "read_by_ocr" was recognised from a page image: formulas and
   symbols in its "text" may be wrong. "pdf_formulas" lists, per page, complexity
-  expressions taken from the PDF itself (^ means superscript, _ subscript).
-  Trust them over the text. They belong to the page, not to one source: use one
-  only where the source has the matching, possibly garbled, expression. If an
-  expression in such a text has no match there, say it could not be read.
+  expressions from the PDF itself (^ means superscript, _ subscript) that
+  resemble a garbled one in that source's text. Trust them over the text. If
+  several resemble the same one, say it is unclear which is meant. If an
+  expression in such a text has none, say it could not be read, and do not take
+  one from another source.
 - A complexity belongs to one particular algorithm or problem. Never assign one
   to an algorithm that the question or the sources do not identify. Name the
   problem and page with each. If the question does not say which algorithm and
@@ -106,9 +114,10 @@ def chat(
         reranker=reranker,
         candidates=candidates,
     )
-    formulas = _ocr_formulas(session, upload_dir, found.results)
+    context = _within_budget(_with_neighbours(session, found.results))
+    formulas = _ocr_formulas(session, upload_dir, context)
     session.close()  # nothing more to read while waiting for the model
-    answer, citations = answer_from(generator, request.question, found.results, formulas=formulas)
+    answer, citations = answer_from(generator, request.question, context, formulas=formulas)
     return ChatResponse(
         answered=bool(citations),
         answer=answer,
@@ -116,8 +125,31 @@ def chat(
         model=generator.model,
         reranked=found.reranked,
         unindexed_documents=found.unindexed_documents,
-        notice=_ambiguity(request.question, found.results, formulas) if citations else None,
+        notice=_ambiguity(request.question, context, formulas) if citations else None,
     )
+
+
+def _with_neighbours(session: Session, results: list[SearchResult]) -> list[SearchResult]:
+    """The results, with the passages next to the best ones moved up behind them.
+
+    An explanation often runs on into a passage the search does not find. The
+    order is what survives the token budget: the best ones, then the passages
+    before them, then those after, then the other results.
+    """
+    best = results[:NEIGHBOURS_OF]
+    if not best:
+        return results
+    rows = IndexRepository(session).passages({result.document_id for result in best})
+    ranked = {(result.document_id, result.chunk_index): result for result in results}
+    ordered = {(result.document_id, result.chunk_index): result for result in best}
+    for offset in (-1, 1):
+        for result in best:
+            key = (result.document_id, result.chunk_index + offset)
+            if key in rows:
+                ordered.setdefault(key, ranked.get(key) or _as_result(*rows[key]))
+    for key, result in ranked.items():
+        ordered.setdefault(key, result)
+    return list(ordered.values())
 
 
 def _ocr_formulas(
@@ -173,7 +205,7 @@ def _ambiguity(question: str, sources: list[SearchResult], formulas: Formulas) -
         ocr = formulas.get(source.document_id, {})
         for page in _pages_of(source) or [None]:
             if page in ocr:  # the text is OCR: only the PDF's own expressions count
-                expressions = ocr[page]
+                expressions = matching_complexities(source.text, ocr[page])
             elif any(other in ocr for other in _pages_of(source)):
                 continue
             else:
@@ -374,7 +406,8 @@ def _ocr_notes(source: SearchResult, formulas: Formulas) -> dict[str, object]:
     if not pages:
         return {}
     notes: dict[str, object] = {"read_by_ocr": True}
-    if found := {str(page): ocr[page] for page in pages if ocr[page]}:
+    matched = {str(page): matching_complexities(source.text, ocr[page]) for page in pages}
+    if found := {page: formulas for page, formulas in matched.items() if formulas}:
         notes["pdf_formulas"] = found
     return notes
 

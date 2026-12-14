@@ -216,13 +216,17 @@ question -> the search above (top 5) -> numbered sources -> Groq -> check citati
   page range. The response adds `pages` and `notice`.
 - **Formulas** (`rag/formulas.py`): for sources on OCR'd pages, asymptotic
   expressions are read from the stored PDF's text layer when the question is
-  answered, superscripts written `^` and subscripts `_`. They are sent per page as
-  `pdf_formulas`; nothing is stored or re-indexed. A complexity question that names
+  answered, superscripts written `^` and subscripts `_`. A source gets one, listed
+  under its page in `pdf_formulas`, only if its text has a garbled expression with
+  the same variables and logarithms (or, with no letter left, the same length and
+  digits); nothing is stored or re-indexed. A complexity question that names
   no page, over passages with two or more expressions, gets a `notice` set by the
   backend rather than relying on the model.
 - **Client** (`rag/generation.py`): one `httpx` call with low reasoning effort and
   a strict JSON schema, `{found, answer, sources}`. Provider errors become fixed messages;
   the key, prompt and response body are never logged.
+- **Neighbours:** the chunks just before and after the two best results come next,
+  ahead of the other results. Search and ranking are unchanged.
 - **Context** (`services/chat.py`): whole passages, best first, until an estimated
   4,500 tokens. Sources travel as JSON, so document text cannot break out, and the
   instructions say to treat it as data. That lowers the risk of prompt injection

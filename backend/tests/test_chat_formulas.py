@@ -3,7 +3,12 @@
 import pymupdf
 import pytest
 
-from app.rag.formulas import asks_about_complexity, find_complexities, marked_line
+from app.rag.formulas import (
+    asks_about_complexity,
+    find_complexities,
+    marked_line,
+    matching_complexities,
+)
 
 # Shared fixtures: a manual-indexing app with a fake embedder, model and OCR.
 from tests.test_chat import ask, client, drain, embedder, llm, settings  # noqa: F401
@@ -35,9 +40,11 @@ def garbled_page(before: str, superscript: str, after: str) -> list[tuple[str, s
     return [(f"{MARKER} page", "", ""), (before, superscript, after)]
 
 
-def add_book(client, engine, *pages, name="book.pdf", ocr=True) -> str:
-    """Upload, then OCR with an engine that loses every formula."""
-    engine.read_page = lambda path, number: f"time complexity on page {number} is 0(112)"
+def add_book(client, engine, *pages, name="book.pdf", ocr=True, reads=("0(112)",)) -> str:
+    """Upload, then OCR with an engine that garbles each page's formula as given."""
+    engine.read_page = lambda path, number: (
+        f"time complexity on page {number} is {reads[min(number, len(reads)) - 1]}"
+    )
     document_id = upload(client, name, formula_pdf(*pages), PDF).json()["id"]
     drain(client)
     if ocr:
@@ -57,16 +64,16 @@ def sent_formulas(llm) -> dict[str, list[str]]:
 
 
 def test_the_original_formula_accompanies_the_garbled_ocr_text(client, engine, llm):
-    add_book(client, engine, garbled_page("T = O(n", "3", " log k)"))
+    add_book(client, engine, garbled_page("T = O(n", "3", " log k)"), reads=["O(n? logk)"])
 
     body = ask(client, "What is the time complexity?").json()
 
     assert body["answered"] is True
     [source] = sent_sources(llm)
     assert source["read_by_ocr"] is True
-    assert "0(112)" in source["text"]  # the OCR text is passed on unchanged
+    assert "O(n? logk)" in source["text"]  # the OCR text is passed on unchanged
     assert source["pdf_formulas"] == {"1": ["O(n^3 log k)"]}
-    assert "0(112)" in stored_text(client, "complexity")  # and so is the stored one
+    assert "O(n? logk)" in stored_text(client, "complexity")  # and so is the stored one
     assert "n^3" not in stored_text(client, "complexity")
     rules = " ".join(llm.instructions.split())
     assert "Trust them over the text" in rules
@@ -85,6 +92,7 @@ def test_a_named_page_gets_only_its_own_formulas(client, engine, llm, question):
         garbled_page("O(n", "2", ")"),
         garbled_page("O(NK", "2", ")"),
         garbled_page("O(log n)", "", ""),
+        reads=["O(n?)", "0(112)", "O(logn)"],
     )
 
     body = ask(client, question).json()
@@ -112,6 +120,38 @@ def test_offered_but_not_run_ocr_adds_nothing(client, engine, llm):
     ask(client, "What is the time complexity?")
 
     assert "read_by_ocr" not in sent_sources(llm)[0]
+
+
+def test_a_formula_is_not_given_to_a_passage_without_it(client, engine, llm):
+    """Problem 1.3's O(n^3 log k) went to problem 1.4, which starts on the same page."""
+    page = garbled_page("Paths cost O(n", "3", " log k)")
+    add_book(client, engine, page, reads=["shortest path with exactly k edges"])
+
+    body = ask(client, "What is the time complexity of the shortest path?").json()
+
+    [source] = sent_sources(llm)
+    assert source["read_by_ocr"] is True
+    assert "pdf_formulas" not in source
+    assert body["notice"] is None
+
+
+@pytest.mark.parametrize(
+    ("text", "page_formulas", "matched"),
+    [
+        ("cost O(n? logk) here", ["O(n^3 log k)", "O(k^3 log n)"], ["O(n^3 log k)"]),
+        ("O(k? logn)", ["O(n^3 log k)", "O(k^3 log n)"], ["O(k^3 log n)"]),
+        ("O(n? log k)", ["O(n^3 log k)", "O(n^2 log k)"], ["O(n^3 log k)", "O(n^2 log k)"]),
+        ("O(n?)", ["O(n^3)", "O(n^2)", "O(n^2 log k)"], ["O(n^3)", "O(n^2)"]),
+        ("takes 0(112)", ["O(NK^2)", "O(n^3 log k)"], ["O(NK^2)"]),
+        ("O(logn)", ["O(n)", "O(log n)"], ["O(log n)"]),
+        ("O(m)", ["O(n)"], []),
+        ("O(1)", ["O(n)"], []),
+        ("shortest path with exactly k edges", ["O(n^3 log k)"], []),
+        ("f(0) = 10(5)", ["O(n)"], []),
+    ],
+)
+def test_formulas_are_matched_by_variables_not_by_page(text, page_formulas, matched):
+    assert matching_complexities(text, page_formulas) == matched
 
 
 def lines_of(pdf: bytes) -> list[str]:
@@ -159,7 +199,8 @@ def test_only_balanced_asymptotic_expressions_are_taken():
     [(VAGUE_BANGLA, "একমাত্র উত্তর নাও"), ("What is the time complexity?", "may not be the only")],
 )
 def test_a_vague_question_is_not_answered_as_if_there_were_one(client, engine, llm, question, warning):
-    add_book(client, engine, garbled_page("O(n", "3", " log k)"), garbled_page("O(NK", "2", ")"))
+    pages = garbled_page("O(n", "3", " log k)"), garbled_page("O(NK", "2", ")")
+    add_book(client, engine, *pages, reads=["O(n? logk)", "0(112)"])
 
     body = ask(client, question).json()
 
@@ -177,7 +218,8 @@ def test_the_warning_also_covers_documents_without_ocr(client, engine, llm):
 
 
 def test_no_warning_for_one_complexity_or_another_subject(client, engine, llm):
-    add_book(client, engine, garbled_page("O(n", "3", ")"), garbled_page("O(n", "3", ")"))
+    pages = garbled_page("O(n", "3", ")"), garbled_page("O(n", "3", ")")
+    add_book(client, engine, *pages, reads=["O(n?)"])
 
     assert ask(client, "What is the time complexity?").json()["notice"] is None
     add_book(client, engine, garbled_page("O(log n)", "", ""), name="other.pdf")

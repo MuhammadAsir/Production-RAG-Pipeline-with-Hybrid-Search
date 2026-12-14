@@ -16,6 +16,9 @@ _MAX_LENGTH = 80
 
 # Big-O, Theta and Omega. Script capital O (U+1D4AA) and the Ohm sign included.
 _START = re.compile("(?<![A-Za-z])[O\U0001d4aaΘΩΩ]\\s*\\(")
+# What OCR leaves of them: the O is often read as a zero.
+_GARBLED = re.compile("(?<![A-Za-z0-9])[O0\U0001d4aaΘΩ\u2126]\\s*\\(")
+_LOG = re.compile(r"log[\s_^({]*([a-z])")
 _COMPLEXITY_WORDS = re.compile("complexit|big[- ]?o\\b|কমপ্লেক্সিটি|জটিলতা", re.IGNORECASE)
 _UNICODE_SCRIPTS = {
     "^": dict(zip("⁰¹²³⁴⁵⁶⁷⁸⁹ⁿⁱ⁺⁻", "0123456789ni+-", strict=True)),
@@ -27,11 +30,11 @@ def asks_about_complexity(question: str) -> bool:
     return bool(_COMPLEXITY_WORDS.search(question))
 
 
-def find_complexities(text: str) -> list[str]:
+def find_complexities(text: str, start: re.Pattern[str] = _START) -> list[str]:
     """Each asymptotic expression in the text, once, with its brackets balanced."""
     found: dict[str, None] = {}
     for line in text.split("\n"):
-        for match in _START.finditer(line):
+        for match in start.finditer(line):
             depth = 0
             for end in range(match.end() - 1, min(len(line), match.start() + _MAX_LENGTH)):
                 depth += {"(": 1, ")": -1}.get(line[end], 0)
@@ -40,6 +43,43 @@ def find_complexities(text: str) -> list[str]:
                     found[expression.replace("\U0001d4aa", "O").replace("O (", "O(")] = None
                     break
     return list(found)
+
+
+def _compact(expression: str) -> str:
+    """What is inside the brackets, without spaces or script marks."""
+    return re.sub(r"[\s^_(){}]", "", expression[expression.index("(") + 1 : -1]).lower()
+
+
+def _variables(expression: str) -> tuple[list[str], list[str]]:
+    """The letters outside logarithms, and those a logarithm is taken of."""
+    inner = expression[expression.index("(") + 1 : -1].lower()
+    rest = _LOG.sub(" ", inner)
+    return sorted(c for c in rest if c.isalpha()), sorted(_LOG.findall(inner))
+
+
+def _resembles(garbled: str, formula: str) -> bool:
+    letters, logs = _variables(garbled)
+    if letters or logs:  # exponents are what OCR loses, so they are not compared
+        return (letters, logs) == _variables(formula)
+    # No letter survived, as in 0(112) for O(NK^2): the length and the formula's
+    # own digits must still be where they were. O(1) says too little for that.
+    read, original = _compact(garbled), _compact(formula)
+    return len(read) == len(original) >= 2 and all(
+        a == b for a, b in zip(read, original, strict=True) if b.isdigit()
+    )
+
+
+def matching_complexities(text: str, formulas: Sequence[str]) -> list[str]:
+    """The formulas that an expression in this OCR text may be a reading of.
+
+    Being on the same page is not enough. If an expression fits several formulas,
+    all of them are returned.
+    """
+    matched: set[str] = set()
+    for garbled in find_complexities(text, _GARBLED):
+        exact = [f for f in formulas if _compact(f) == _compact(garbled)]
+        matched.update(exact or (f for f in formulas if _resembles(garbled, f)))
+    return [f for f in formulas if f in matched]
 
 
 def _script(char: dict, size: float, base_size: float, baseline: float) -> tuple[str, str]:
