@@ -43,13 +43,21 @@ class Settings(BaseSettings):
     chunk_size: int = Field(default=1000, ge=100, le=8000)
     chunk_overlap: int = Field(default=150, ge=0)
 
+    # Embeddings and indexing. See app/rag/embeddings.py for the profiles.
+    embedding_profile: str = "e5-small-int8"
+    embedding_batch_size: int = Field(default=4, ge=1, le=64)
+    embedding_threads: int = Field(default=2, ge=1, le=16)
+    indexing_worker: bool = True
+
     # Unset means SQLite in data_dir. SecretStr keeps passwords out of logs.
     database_url: SecretStr | None = None
 
-    # Reserved for later phases. All optional.
-    groq_api_key: SecretStr | None = None
+    # Unset means embedded Qdrant in data_dir (one process only).
     qdrant_url: str | None = None
     qdrant_api_key: SecretStr | None = None
+
+    # Reserved for later phases.
+    groq_api_key: SecretStr | None = None
 
     @field_validator("cors_origins", "allowed_hosts", mode="before")
     @classmethod
@@ -78,6 +86,14 @@ class Settings(BaseSettings):
     @property
     def max_upload_bytes(self) -> int:
         return self.max_upload_mb * 1024 * 1024
+
+    @property
+    def model_dir(self) -> Path:
+        return self.data_dir / "models"
+
+    @property
+    def qdrant_path(self) -> Path:
+        return self.data_dir / "qdrant"
 
     @property
     def sqlalchemy_url(self) -> str:

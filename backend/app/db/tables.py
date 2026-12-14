@@ -55,3 +55,33 @@ class DocumentChunk(Base):
     page_end: Mapped[int | None]
     char_start: Mapped[int]
     char_end: Mapped[int]
+
+
+class DocumentIndex(Base):
+    """Vector indexing state of a document whose text was extracted."""
+
+    __tablename__ = "document_index"
+
+    document_id: Mapped[UUID] = mapped_column(
+        ForeignKey("documents.id", ondelete="CASCADE"), primary_key=True
+    )
+    status: Mapped[str] = mapped_column(String(16), index=True)
+    # Fingerprint of the embedding profile; empty until indexing first starts.
+    model: Mapped[str | None] = mapped_column(String(64))
+    indexed_chunks: Mapped[int] = mapped_column(default=0)
+    total_chunks: Mapped[int] = mapped_column(default=0)
+    # No longer used: long chunks are split. Kept because existing databases have it.
+    truncated_chunks: Mapped[int] = mapped_column(default=0)
+    attempts: Mapped[int] = mapped_column(default=0)
+    error_message: Mapped[str | None] = mapped_column(String(500))
+    # Not picked up before this time (retry delay, and queue order).
+    available_at: Mapped[datetime] = mapped_column(UTCDateTime)
+
+
+class VectorCleanup(Base):
+    """A deleted document whose vectors still have to be removed."""
+
+    __tablename__ = "vector_cleanup"
+
+    document_id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
+    requested_at: Mapped[datetime] = mapped_column(UTCDateTime)

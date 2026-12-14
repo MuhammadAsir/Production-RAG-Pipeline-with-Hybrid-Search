@@ -5,9 +5,10 @@ from uuid import UUID
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
-from app.db.tables import Document, DocumentChunk
+from app.db.tables import Document, DocumentChunk, DocumentIndex
 from app.models.document import DocumentStatus
 from app.rag.chunking import Chunk
+from app.repositories.index import IndexRepository
 
 
 class DocumentRepository:
@@ -47,7 +48,10 @@ class DocumentRepository:
         return self.session.scalar(query) or 0
 
     def delete(self, document: Document) -> None:
-        self.session.execute(
-            delete(DocumentChunk).where(DocumentChunk.document_id == document.id)
-        )
+        index = IndexRepository(self.session)
+        row = index.get(document.id)
+        if row is not None and row.model:  # vectors may exist: remember to remove them
+            index.add_cleanup(document.id)
+        for table in (DocumentChunk, DocumentIndex):
+            self.session.execute(delete(table).where(table.document_id == document.id))
         self.session.delete(document)

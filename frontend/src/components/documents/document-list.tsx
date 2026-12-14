@@ -1,4 +1,5 @@
 import { FileCode, FileText, Trash2 } from "lucide-react";
+import { IndexProgress } from "@/components/documents/index-progress";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -23,9 +24,11 @@ function details(item: DocumentItem): string {
 export function DocumentList({
   items,
   onDelete,
+  onRetry,
 }: {
   items: DocumentItem[];
   onDelete: (item: DocumentItem) => void;
+  onRetry: (item: DocumentItem) => void;
 }) {
   return (
     <Card className="py-0">
@@ -49,6 +52,7 @@ export function DocumentList({
                     No text found on {item.pages_without_text} of {item.page_count} pages.
                   </p>
                 )}
+                {item.index && <IndexProgress item={item} onRetry={onRetry} />}
               </div>
               <Badge variant={status.variant}>{status.label}</Badge>
               <Button

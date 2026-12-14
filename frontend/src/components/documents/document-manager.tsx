@@ -10,6 +10,8 @@ import { EmptyState } from "@/components/layout/empty-state";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import {
+  getIndexStatus,
+  indexDocument,
   listDocuments,
   uploadDocument,
   type DocumentItem,
@@ -28,6 +30,7 @@ export function DocumentManager() {
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState<DocumentItem | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [stalled, setStalled] = useState<string | null>(null);
 
   const refresh = useCallback(
     () =>
@@ -44,6 +47,38 @@ export function DocumentManager() {
   useEffect(() => {
     void refresh();
   }, [refresh]);
+
+  const indexing = !!data?.items.some(
+    (item) => item.index?.status === "pending" || item.index?.status === "indexing",
+  );
+
+  // Poll only while there is indexing work to watch.
+  useEffect(() => {
+    if (!indexing) return;
+    const timer = setInterval(() => {
+      void refresh();
+      getIndexStatus().then(
+        (status) =>
+          setStalled(
+            status.model_available
+              ? status.problem
+              : "The embedding model is not installed. Run “python -m app.download_model” in the backend folder.",
+          ),
+        () => setStalled(null), // the list request reports connection problems
+      );
+    }, 2000);
+    return () => clearInterval(timer);
+  }, [indexing, refresh]);
+
+  async function retry(item: DocumentItem) {
+    setNotice(null);
+    try {
+      await indexDocument(item.id);
+    } catch (error) {
+      setNotice(message(error));
+    }
+    await refresh();
+  }
 
   function update(key: string, changes: Partial<UploadItem>) {
     setUploads((current) =>
@@ -116,6 +151,11 @@ export function DocumentManager() {
           {loadError}
         </p>
       )}
+      {indexing && stalled && (
+        <p role="alert" className="text-sm text-destructive">
+          Indexing is waiting: {stalled}
+        </p>
+      )}
       {!data && !loadError && (
         <p className="text-sm text-muted-foreground">Loading documents…</p>
       )}
@@ -131,6 +171,7 @@ export function DocumentManager() {
       {data && data.items.length > 0 && (
         <DocumentList
           items={data.items}
+          onRetry={(item) => void retry(item)}
           onDelete={(item) => {
             setNotice(null);
             setPending(item);

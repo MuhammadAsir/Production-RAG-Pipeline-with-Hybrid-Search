@@ -7,6 +7,19 @@ export interface HealthStatus {
   version: string;
 }
 
+/** Mirrors backend/app/models/index.py. */
+export interface IndexState {
+  status: "pending" | "indexing" | "completed" | "failed";
+  indexed_chunks: number;
+  total_chunks: number;
+  error_message: string | null;
+}
+
+export interface IndexOverview {
+  model_available: boolean;
+  problem: string | null;
+}
+
 /** Mirrors backend/app/models/document.py. */
 export interface DocumentItem {
   id: string;
@@ -18,12 +31,31 @@ export interface DocumentItem {
   page_count: number | null;
   pages_without_text: number | null;
   error_message: string | null;
+  index: IndexState | null;
 }
 
 export interface DocumentList {
   items: DocumentItem[];
   total: number;
   max_upload_bytes: number;
+}
+
+/** Mirrors backend/app/models/search.py. */
+export interface SearchResult {
+  rank: number;
+  score: number;
+  document_id: string;
+  filename: string;
+  file_type: "pdf" | "txt" | "md";
+  chunk_index: number;
+  page_start: number | null;
+  page_end: number | null;
+  text: string;
+}
+
+export interface SearchResponse {
+  results: SearchResult[];
+  unindexed_documents: number;
 }
 
 /** A failed API call, with a message that can be shown to the user. */
@@ -74,6 +106,31 @@ export async function deleteDocument(id: string): Promise<void> {
   await request(`/api/documents/${encodeURIComponent(id)}`, {
     method: "DELETE",
   });
+}
+
+/** Retry a failed index, or index a document again. */
+export async function indexDocument(id: string): Promise<void> {
+  await request(`/api/documents/${encodeURIComponent(id)}/index`, {
+    method: "POST",
+  });
+}
+
+export async function getIndexStatus(): Promise<IndexOverview> {
+  return (await request("/api/index/status")).json();
+}
+
+export async function searchDocuments(
+  query: string,
+  topK: number,
+): Promise<SearchResponse> {
+  const response = await request("/api/search", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ query, top_k: topK }),
+    // The first search also loads the model.
+    signal: AbortSignal.timeout(60000),
+  });
+  return response.json();
 }
 
 /** Uses XMLHttpRequest because fetch cannot report upload progress. */

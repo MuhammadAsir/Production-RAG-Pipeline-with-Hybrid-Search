@@ -15,7 +15,8 @@ Service = Annotated[DocumentService, Depends(get_document_service)]
 # Plain ``def`` routes run in a thread pool, so parsing does not block the server.
 @router.post("", response_model=DocumentRead, status_code=status.HTTP_201_CREATED)
 def upload_document(file: Annotated[UploadFile, File()], service: Service):
-    return service.upload(file.filename, file.content_type, file.file)
+    document = service.upload(file.filename, file.content_type, file.file)
+    return service.describe([document])[0]
 
 
 @router.get("", response_model=DocumentList)
@@ -27,7 +28,7 @@ def list_documents(
 ):
     items, total = service.list_page(limit, offset)
     return DocumentList(
-        items=[DocumentRead.model_validate(item) for item in items],
+        items=service.describe(items),
         total=total,
         max_upload_bytes=settings.max_upload_bytes,
     )
@@ -35,8 +36,16 @@ def list_documents(
 
 @router.get("/{document_id}", response_model=DocumentDetail)
 def get_document(document_id: UUID, service: Service):
-    fields = DocumentRead.model_validate(service.get(document_id)).model_dump()
+    fields = service.describe([service.get(document_id)])[0].model_dump()
     return DocumentDetail(**fields, chunk_count=service.chunk_count(document_id))
+
+
+@router.post(
+    "/{document_id}/index", response_model=DocumentRead, status_code=status.HTTP_202_ACCEPTED
+)
+def index_document(document_id: UUID, service: Service):
+    """Retry a failed index, or index a document again."""
+    return service.describe([service.reindex(document_id)])[0]
 
 
 @router.delete("/{document_id}", status_code=status.HTTP_204_NO_CONTENT)

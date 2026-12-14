@@ -8,6 +8,10 @@ EXPECTED = {
     ("/api/documents", "post"),
     ("/api/documents/{document_id}", "get"),
     ("/api/documents/{document_id}", "delete"),
+    ("/api/documents/{document_id}/index", "post"),
+    ("/api/search", "post"),
+    ("/api/index/status", "get"),
+    ("/api/index/rebuild", "post"),
 }
 
 

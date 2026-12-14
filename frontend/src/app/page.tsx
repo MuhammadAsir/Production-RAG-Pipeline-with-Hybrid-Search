@@ -13,6 +13,7 @@ import { NAV_ITEMS } from "@/lib/navigation";
 
 const SUMMARIES: Record<string, string> = {
   "/documents": "Upload and manage the documents you want to query.",
+  "/search": "Find passages by meaning, in Bangla or English.",
   "/chat": "Ask questions and get answers with source citations.",
 };
 

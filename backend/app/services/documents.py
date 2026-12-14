@@ -2,7 +2,7 @@
 
 import logging
 import threading
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import BinaryIO
@@ -13,10 +13,12 @@ from sqlalchemy.orm import Session
 from app.core.config import Settings
 from app.core.errors import AppError
 from app.db.tables import Document
-from app.models.document import DocumentStatus, FileType
+from app.models.document import DocumentRead, DocumentStatus, FileType
+from app.models.index import IndexState
 from app.rag.chunking import chunk_pages
 from app.rag.extraction import ExtractionError, extract
 from app.repositories.documents import DocumentRepository
+from app.repositories.index import IndexRepository, pending_row
 from app.services import validation
 from app.services.storage import DELETING_SUFFIX, PARTIAL_SUFFIX, FileStorage
 
@@ -27,7 +29,14 @@ _DELETE_LOCK = threading.Lock()
 
 
 class DocumentService:
-    def __init__(self, session: Session, storage: FileStorage, settings: Settings) -> None:
+    def __init__(
+        self,
+        session: Session,
+        storage: FileStorage,
+        settings: Settings,
+        on_change: Callable[[], None] = lambda: None,  # wakes the index worker
+    ) -> None:
+        self.on_change = on_change
         self.session = session
         self.storage = storage
         self.settings = settings
@@ -91,7 +100,10 @@ class DocumentService:
             document.page_count = result.page_count
             document.pages_without_text = result.pages_without_text
             document.status = DocumentStatus.READY
+            # Queued in the same transaction, so a ready document is never forgotten.
+            self.session.add(pending_row(document_id))
             self.session.commit()
+            self.on_change()
         except ExtractionError as error:
             self._mark_failed(document_id, str(error))
         except Exception:
@@ -112,6 +124,28 @@ class DocumentService:
         document = self.repository.get(document_id)
         if document is None:
             raise AppError(404, "document_not_found", "Document not found.")
+        return document
+
+    def describe(self, documents: Sequence[Document]) -> list[DocumentRead]:
+        """API views of documents, each with its indexing state."""
+        states = IndexRepository(self.session).for_documents([d.id for d in documents])
+        views = [DocumentRead.model_validate(document) for document in documents]
+        for view in views:
+            if state := states.get(view.id):
+                view.index = IndexState.model_validate(state)
+        return views
+
+    def reindex(self, document_id: UUID) -> Document:
+        document = self.get(document_id)
+        if document.status != DocumentStatus.READY:
+            raise AppError(409, "not_ready", "Only documents with extracted text can be indexed.")
+        repository = IndexRepository(self.session)
+        if repository.get(document_id) is None:
+            self.session.add(pending_row(document_id))
+        elif not repository.queue(document_id):
+            raise AppError(409, "indexing", "This document is being indexed right now.")
+        self.session.commit()
+        self.on_change()
         return document
 
     def chunk_count(self, document_id: UUID) -> int:
@@ -136,6 +170,7 @@ class DocumentService:
                 self.storage.restore(set_aside)
             raise
 
+        self.on_change()
         if set_aside:
             try:
                 set_aside.unlink(missing_ok=True)

@@ -4,6 +4,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
+from app.models.index import IndexState
+
 
 class FileType(StrEnum):
     PDF = "pdf"
@@ -29,6 +31,7 @@ class DocumentRead(BaseModel):
     page_count: int | None
     pages_without_text: int | None
     error_message: str | None
+    index: IndexState | None = None  # null until the text has been extracted
 
 
 class DocumentDetail(DocumentRead):

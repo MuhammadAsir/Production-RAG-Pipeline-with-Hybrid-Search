@@ -7,8 +7,15 @@ from dataclasses import dataclass
 from app.rag.extraction import PageText
 
 PAGE_SEPARATOR = "\n\n"
-# Preferred break points, best first, with how many characters stay in the chunk.
-_BOUNDARIES = (("\n\n", 0), ("\n", 0), (". ", 1), (" ", 0))
+# Preferred break points, best first: each tier is a group of equally good
+# separators with how many of their characters stay in the chunk. The danda (।)
+# and double danda (॥) end Bangla sentences.
+_BOUNDARIES = (
+    (("\n\n", 0),),
+    (("\n", 0),),
+    ((". ", 1), ("।", 1), ("॥", 1)),
+    ((" ", 0),),
+)
 
 
 @dataclass(frozen=True)
@@ -53,25 +60,29 @@ def _spans(text: str, size: int, overlap: int) -> Iterator[tuple[int, int]]:
             continue
         end = min(start + size, length)
         if end < length:
-            end = _break_point(text, start + size // 2, end)
+            end = break_point(text, start + size // 2, end)
         trimmed = end
         while text[trimmed - 1].isspace():
             trimmed -= 1
         yield start, trimmed
         if end >= length:
             return
-        start = _overlap_start(text, end, overlap)
+        start = overlap_start(text, end, overlap)
 
 
-def _break_point(text: str, low: int, high: int) -> int:
-    for separator, keep in _BOUNDARIES:
-        position = text.rfind(separator, low, high)
-        if position != -1:
-            return position + keep
+def break_point(text: str, low: int, high: int) -> int:
+    for tier in _BOUNDARIES:
+        ends = [
+            position + keep
+            for separator, keep in tier
+            if (position := text.rfind(separator, low, high)) != -1
+        ]
+        if ends:
+            return max(ends)
     return high  # no natural boundary: hard cut
 
 
-def _overlap_start(text: str, end: int, overlap: int) -> int:
+def overlap_start(text: str, end: int, overlap: int) -> int:
     start = end - overlap
     if overlap and not text[start - 1].isspace():
         # Do not begin mid-word if a word boundary exists inside the overlap.

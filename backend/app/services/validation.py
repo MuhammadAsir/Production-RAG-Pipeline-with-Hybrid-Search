@@ -15,14 +15,18 @@ _MIME_TYPES: dict[FileType, set[str]] = {
     FileType.MD: {"text/markdown", "text/x-markdown", "text/plain"} | _GENERIC,
 }
 _MAX_NAME_LENGTH = 255
+# Invisible joiners that some Bangla (and other Indic) spellings need.
+_JOINERS = "\u200c\u200d"
 
 
 def sanitize_filename(filename: str | None) -> str:
     """Reduce a client-supplied name to a display label. Never used as a path."""
     name = (filename or "").replace("\\", "/").rsplit("/", 1)[-1]
     # Drop control and invisible formatting characters (e.g. right-to-left override).
-    name = "".join(c for c in name if unicodedata.category(c)[0] != "C").strip()
-    if not name.strip("."):
+    name = "".join(
+        c for c in name if c in _JOINERS or unicodedata.category(c)[0] != "C"
+    ).strip()
+    if not name.strip("." + _JOINERS):
         raise AppError(400, "invalid_filename", "The file needs a valid name.")
     if len(name) > _MAX_NAME_LENGTH:
         suffix = Path(name).suffix[:16]

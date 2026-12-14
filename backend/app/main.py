@@ -17,15 +17,25 @@ from app.core.logging import configure_logging
 from app.core.middleware import RequestGuardMiddleware, add_request_logging
 from app.db.session import build_engine
 from app.db.tables import Base
+from app.rag.embeddings import Embedder
+from app.rag.factory import build_embedder, build_vector_store
+from app.rag.vector_store import VectorStore
 from app.services.documents import DocumentService
+from app.services.indexing import Indexer, IndexWorker
 from app.services.storage import FileStorage
 
 logger = logging.getLogger("app")
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(
+    settings: Settings | None = None,
+    embedder: Embedder | None = None,
+    vector_store: VectorStore | None = None,
+) -> FastAPI:
     settings = settings or get_settings()
     configure_logging(settings.log_level, settings.log_format)
+    # Neither loads anything yet: the model and Qdrant open on first use.
+    embedder = embedder or build_embedder(settings)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -35,10 +45,26 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.storage = FileStorage(settings.upload_dir)
         with app.state.session_factory() as session:
             DocumentService(session, app.state.storage, settings).recover()
+        store = vector_store or build_vector_store(
+            settings, embedder.fingerprint, embedder.dimensions
+        )
+        indexer = Indexer(
+            app.state.session_factory,
+            embedder,
+            store,
+            batch_size=settings.embedding_batch_size,
+        )
+        worker = IndexWorker(indexer)
+        app.state.embedder, app.state.vector_store = embedder, store
+        app.state.indexer, app.state.worker = indexer, worker
+        if settings.indexing_worker:
+            worker.start()
         logger.info("application started", extra={"environment": settings.environment})
         try:
             yield
         finally:
+            worker.stop()
+            store.close()
             engine.dispose()
             logger.info("application stopped")
 

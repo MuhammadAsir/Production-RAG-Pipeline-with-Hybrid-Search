@@ -22,4 +22,9 @@ def get_session(request: Request) -> Iterator[Session]:
 def get_document_service(
     request: Request, session: Annotated[Session, Depends(get_session)]
 ) -> DocumentService:
-    return DocumentService(session, request.app.state.storage, request.app.state.settings)
+    return DocumentService(
+        session,
+        request.app.state.storage,
+        request.app.state.settings,
+        on_change=request.app.state.worker.wake,
+    )

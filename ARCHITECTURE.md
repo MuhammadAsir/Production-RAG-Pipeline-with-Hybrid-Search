@@ -7,8 +7,8 @@ Browser ──> Next.js (UI only)
    │
    └──── HTTP/JSON ────> FastAPI ──> services ──> rag pipeline
                                         │              │
-                                   PostgreSQL       Qdrant, Groq
-                                   (planned)        (planned)
+                                     SQLite       embedding model,
+                             (PostgreSQL later)   Qdrant (Groq later)
 ```
 
 The browser calls the API directly, restricted by CORS. The frontend holds no
@@ -22,10 +22,10 @@ secrets: provider keys and database URLs exist only in the backend.
 | --- | --- | --- |
 | `main.py` | Build the app: database, storage, middleware, routers | everything below |
 | `api/` | HTTP only: parse requests, call a service, shape responses and errors | services, models, core |
-| `services/` | Upload validation, file storage, document lifecycle | repositories, db, rag, models, core |
+| `services/` | Upload validation, file storage, document lifecycle, indexing, search | repositories, db, rag, models, core |
 | `repositories/` | Database queries | db, models, rag types |
 | `db/` | SQLAlchemy engine and tables | nothing internal |
-| `rag/` | Text extraction and chunking; later retrieval and generation | models |
+| `rag/` | Extraction, chunking, embeddings, vector store, retrieval; later generation | models, core (in `factory.py`) |
 | `models/` | Pydantic schemas and shared enums | nothing internal |
 | `core/` | Configuration, logging, errors, middleware | nothing internal |
 
@@ -35,8 +35,9 @@ secrets: provider keys and database URLs exist only in the backend.
 
 | Path | Responsibility |
 | --- | --- |
-| `app/` | Routes: dashboard, documents, chat |
-| `components/documents/` | Upload, list and delete documents |
+| `app/` | Routes: dashboard, documents, search, chat |
+| `components/documents/` | Upload, list, index progress and delete documents |
+| `components/search/` | Query form and results |
 | `components/layout/` | Shell, navigation, page header, empty state |
 | `components/dashboard/` | Dashboard widgets |
 | `components/ui/` | shadcn/ui components |
@@ -115,12 +116,63 @@ records its first and last page.
 
 There is no authentication yet, so run the API on localhost only.
 
+## Indexing and dense retrieval (built)
+
+```
+ready document -> document_index row (pending)
+  -> one worker thread: batch of chunks -> normalise (NFC, PDF repair)
+     -> split into windows that fit the model
+     -> "passage: " + window -> embed -> upsert to Qdrant -> save progress
+
+query -> NFC -> "query: " + text -> embed -> Qdrant nearest neighbours
+      -> read text and references from SQLite
+```
+
+**Windows.** The model reads at most 512 tokens, and a 1,000-character chunk can
+be longer (badly extracted Bangla especially). Such a chunk gets several vectors,
+each for an overlapping window measured with the model's own tokenizer
+(`rag/windows.py`). Stored chunks and page references do not change, search
+returns each chunk once with its best window's score, and the embedder raises an
+error rather than cut text off. A query over the limit is rejected with 422.
+
+SQLite is the source of truth; Qdrant holds only vectors, document ids and chunk
+and window numbers, and can be rebuilt. The queue is the database, so work survives restarts.
+
+- **Duplicates:** each window has a fixed vector id, so indexing again overwrites.
+- **Failures:** a document is retried three times, then marked `failed` with a
+  Retry button. A missing model or unavailable store does not use up retries.
+- **Deletion:** the document's rows are removed at once and a `vector_cleanup`
+  note is left for the worker, which does all vector writes. Search skips
+  anything no longer in SQLite.
+- **Startup:** interrupted and never-indexed documents are queued, as are those
+  indexed with another model or missing vectors.
+- **New model or text version:** documents are re-indexed into a new collection.
+  A document's old vectors are removed only after all its new ones are stored.
+  Search uses the new collection, so a document is not searchable until then.
+
+`Retriever` (`rag/retrieval.py`) and `VectorStore` (`rag/vector_store.py`) are the
+seams for later BM25, fusion and reranking.
+
+| Method and path | Success | Errors |
+| --- | --- | --- |
+| `POST /api/search` (`query`, `top_k` 1-20, `document_ids`) | 200, `results`, `model`, `unindexed_documents` | 403, 422, 503 |
+| `POST /api/documents/{id}/index` | 202, document | 403, 404, 409, 422 |
+| `POST /api/index/rebuild` | 202, `queued` | 403 |
+| `GET /api/index/status` | 200, model, store, counts, problem | |
+
+Document responses carry an `index` object (status, progress, error), or `null` if no text was extracted. Queries and text are not logged.
+
+| Table | Columns |
+| --- | --- |
+| `document_index` | `document_id`, `status`, `model`, `indexed_chunks`, `total_chunks`, `truncated_chunks` (unused), `attempts`, `error_message`, `available_at` |
+| `vector_cleanup` | `document_id`, `requested_at` |
+
 ## Planned RAG architecture
 
 Ingestion:
 
 ```
-upload -> parse -> chunk -> embed -> Qdrant
+upload -> parse -> chunk -> embed -> Qdrant        (built)
                       └──> BM25 index
           document and chunk metadata -> PostgreSQL
 ```

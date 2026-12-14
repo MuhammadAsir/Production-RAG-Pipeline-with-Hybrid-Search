@@ -29,6 +29,17 @@ npm run lint
 npm run build
 ```
 
+Retrieval quality with the real model (needs the downloaded model, under a minute):
+
+```powershell
+cd backend
+.\.venv\Scripts\python.exe -m pytest -m model -s
+```
+
+English-to-English and Bangla-to-Bangla must put the right passage in the top 3
+for 90% of queries. Cross-language, mixed and Banglish cases are only reported.
+The set is small (16 topics), so treat it as a smoke test, not a benchmark.
+
 ## Ingestion settings
 
 Set in `.env`; defaults are shown in `.env.example`.
@@ -43,12 +54,36 @@ Set in `.env`; defaults are shown in `.env.example`.
 | `DATABASE_URL` | SQLite in `DATA_DIR` | Any SQLAlchemy URL |
 | `ALLOWED_HOSTS` | `localhost,127.0.0.1` | Host names the API answers to |
 
-Chunk settings apply to new uploads only.
+Chunk settings apply to new uploads only. Chunks longer than the model reads are
+split into windows while indexing, so no setting can cause text to be cut off.
+
+## Indexing settings
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `EMBEDDING_PROFILE` | `e5-small-int8` | Model and text settings (`app/rag/embeddings.py`) |
+| `EMBEDDING_BATCH_SIZE` | 4 | Chunks embedded at a time |
+| `EMBEDDING_THREADS` | 2 | CPU threads for the model |
+| `INDEXING_WORKER` | `true` | Run the background indexer |
+| `QDRANT_URL`, `QDRANT_API_KEY` | empty | Use a Qdrant server instead of embedded mode |
+
+Changing the profile re-indexes every document into a new collection.
+
+### Qdrant: embedded mode
+
+By default Qdrant runs inside the backend and stores its data in
+`backend/data/qdrant/`. This is for **single-process local use**: only one
+process can open the folder, so run one backend. Qdrant warns that embedded mode
+is not meant for more than 20,000 points (here, one or more per chunk). The folder can be
+deleted while the backend is stopped; it is rebuilt from SQLite at the next start.
+
+`QDRANT_URL` switches to a server. That path has not been run against a real
+server.
 
 ### Database notes
 
-Missing tables are created at startup. There are no migrations yet, so after a
-table definition changes, stop the backend and delete `backend/data/` (this also
+Missing tables are created at startup, so upgrading from Phase 2 keeps your
+data. There are no migrations yet, so after an existing table definition changes, stop the backend and delete `backend/data/` (this also
 deletes your uploads). Add Alembic before keeping data you care about.
 
 For PostgreSQL, install a driver (`pip install "psycopg[binary]"`) and set
