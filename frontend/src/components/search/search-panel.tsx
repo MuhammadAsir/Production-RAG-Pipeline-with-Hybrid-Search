@@ -66,9 +66,9 @@ export function SearchPanel() {
         </div>
       </form>
       <p className="text-xs text-muted-foreground">
-        Results combine matching by meaning and by exact words. Similarity is not a
-        percentage of correctness: compare it only within one search. Bangla typed
-        in English letters works poorly.
+        Results combine matching by meaning and by exact words, then a second model
+        reorders them. Scores are not percentages of correctness: compare them only
+        within one search. Bangla typed in English letters works poorly.
       </p>
 
       {error && (
@@ -90,6 +90,11 @@ export function SearchPanel() {
             description="Upload documents and wait until they show as Searchable."
           />
         </Card>
+      )}
+      {response && response.results.length > 0 && !response.reranked && (
+        <p role="status" className="text-sm text-muted-foreground">
+          Reranking is off or unavailable, so results are in hybrid search order.
+        </p>
       )}
       {response && response.results.length > 0 && (
         <SearchResults results={response.results} />

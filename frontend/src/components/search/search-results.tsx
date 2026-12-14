@@ -7,8 +7,9 @@ function location(result: SearchResult): string {
   return end === null || end === start ? `Page ${start}` : `Pages ${start}–${end}`;
 }
 
-function matched({ similarity, keyword_score }: SearchResult): string {
+function matched({ similarity, keyword_score, rerank_score }: SearchResult): string {
   const parts = [];
+  if (rerank_score !== null) parts.push(`Reranker ${rerank_score.toFixed(2)}`);
   if (similarity !== null) parts.push(`Similarity ${similarity.toFixed(3)}`);
   if (keyword_score !== null) parts.push("Keyword match");
   return parts.join(" · ");

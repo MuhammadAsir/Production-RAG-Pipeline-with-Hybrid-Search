@@ -18,8 +18,9 @@ from app.core.middleware import RequestGuardMiddleware, add_request_logging
 from app.db.session import build_engine
 from app.db.tables import Base
 from app.rag.embeddings import Embedder
-from app.rag.factory import build_embedder, build_vector_store
+from app.rag.factory import build_embedder, build_reranker, build_vector_store
 from app.rag.keyword import KeywordIndex
+from app.rag.reranking import Reranker
 from app.rag.vector_store import VectorStore
 from app.services.documents import DocumentService
 from app.services.indexing import Indexer, IndexWorker
@@ -32,11 +33,16 @@ def create_app(
     settings: Settings | None = None,
     embedder: Embedder | None = None,
     vector_store: VectorStore | None = None,
+    reranker: Reranker | None = None,
 ) -> FastAPI:
     settings = settings or get_settings()
     configure_logging(settings.log_level, settings.log_format)
-    # Neither loads anything yet: the model and Qdrant open on first use.
+    # Nothing loads yet: the models and Qdrant open on first use.
     embedder = embedder or build_embedder(settings)
+    if settings.reranker_enabled:
+        reranker = reranker or build_reranker(settings)
+    else:
+        reranker = None
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -58,6 +64,7 @@ def create_app(
         worker = IndexWorker(indexer)
         app.state.embedder, app.state.vector_store = embedder, store
         app.state.keyword_index = KeywordIndex()  # built on the first search
+        app.state.reranker = reranker
         app.state.indexer, app.state.worker = indexer, worker
         if settings.indexing_worker:
             worker.start()

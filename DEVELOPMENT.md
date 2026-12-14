@@ -29,7 +29,7 @@ npm run lint
 npm run build
 ```
 
-Retrieval quality with the real model (needs the downloaded model, under a minute):
+Retrieval quality with the real models (needs both downloaded, about 3 minutes):
 
 ```powershell
 cd backend
@@ -37,8 +37,8 @@ cd backend
 ```
 
 English-to-English and Bangla-to-Bangla must put the right passage in the top 3
-for 90% of queries, with dense and with hybrid search. Cross-language, mixed and
-Banglish cases are only reported, as are first-place figures for each method.
+for 90% of queries, with dense, hybrid and reranked search. Cross-language, mixed
+and Banglish cases are only reported, as are first-place figures for each method.
 The set is small (16 topics), so treat it as a smoke test, not a benchmark.
 
 ## Ingestion settings
@@ -67,6 +67,11 @@ split into windows while indexing, so no setting can cause text to be cut off.
 | `EMBEDDING_THREADS` | 2 | CPU threads for the model |
 | `INDEXING_WORKER` | `true` | Run the background indexer |
 | `QDRANT_URL`, `QDRANT_API_KEY` | empty | Use a Qdrant server instead of embedded mode |
+| `RERANKER_ENABLED` | `true` | Rerank search results (about 4 s and 400 MB) |
+| `RERANK_CANDIDATES` | 20 | Hybrid results the reranker reads (1 to 50); time grows with it |
+
+The reranker shares `EMBEDDING_BATCH_SIZE` and `EMBEDDING_THREADS`. After
+installing or repairing it, run `python -m app.download_model` and restart.
 
 Changing the profile re-indexes every document into a new collection.
 

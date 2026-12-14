@@ -6,7 +6,7 @@ import pytest
 from tokenizers import Tokenizer
 
 from app.core.config import Settings
-from app.rag.factory import build_embedder
+from app.rag.factory import build_embedder, build_reranker
 from app.rag.retrieval import DenseRetriever
 from app.rag.text import embedding_text
 from app.rag.vector_store import QdrantVectorStore, VectorRecord
@@ -59,6 +59,16 @@ def test_long_passage_is_split_covered_and_searchable(embedder, token_count, lan
     store.upsert([VectorRecord(uuid4(), i, v) for i, v in enumerate(vectors)])
     best = DenseRetriever(embedder, store).retrieve(question, 1)[0]
     assert "enguin" in windows[best.chunk_index] or "পেঙ্গুইন" in windows[best.chunk_index]
+
+
+@pytest.mark.parametrize("language", TAILS)
+def test_reranker_reads_the_end_of_a_long_passage(language):
+    reranker = build_reranker(Settings())
+    if not reranker.available():
+        pytest.skip("model not downloaded: python -m app.download_model")
+    body, tail, question = TAILS[language]
+    with_tail, without_tail = reranker.score(question, [body + tail, body])
+    assert with_tail > without_tail
 
 
 def test_overlong_query_is_rejected(embedder):

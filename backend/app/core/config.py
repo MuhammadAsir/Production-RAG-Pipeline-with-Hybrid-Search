@@ -49,6 +49,10 @@ class Settings(BaseSettings):
     embedding_threads: int = Field(default=2, ge=1, le=16)
     indexing_worker: bool = True
 
+    # Reorders the best hybrid results. See app/rag/reranking.py.
+    reranker_enabled: bool = True
+    rerank_candidates: int = Field(default=20, ge=1, le=50)
+
     # Unset means SQLite in data_dir. SecretStr keeps passwords out of logs.
     database_url: SecretStr | None = None
 

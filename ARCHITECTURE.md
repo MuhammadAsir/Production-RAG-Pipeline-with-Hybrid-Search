@@ -126,7 +126,7 @@ ready document -> document_index row (pending)
 
 query ─┬─> NFC -> "query: " + text -> embed -> Qdrant nearest ──┐
        └─> words -> BM25 over an in-memory index ──────────────┴─> RRF
-      -> read text and references from SQLite
+      -> read text and references from SQLite -> rerank the best 20 -> top_k
 ```
 
 **Windows.** The model reads at most 512 tokens, and a 1,000-character chunk can
@@ -152,11 +152,11 @@ and window numbers, and can be rebuilt. The queue is the database, so work survi
   Search uses the new collection, so a document is not searchable until then.
 
 `Retriever` (`rag/retrieval.py`) and `VectorStore` (`rag/vector_store.py`) are the
-seams for later BM25, fusion and reranking.
+seams between the search stages; `Reranker` (`rag/reranking.py`) is the last one.
 
 | Method and path | Success | Errors |
 | --- | --- | --- |
-| `POST /api/search` (`query`, `top_k` 1-20, `document_ids`) | 200, `results`, `model`, `unindexed_documents` | 403, 422, 503 |
+| `POST /api/search` (`query`, `top_k` 1-20, `document_ids`) | 200, `results`, `model`, `unindexed_documents`, `reranked` | 403, 422, 503 |
 | `POST /api/documents/{id}/index` | 202, document | 403, 404, 409, 422 |
 | `POST /api/index/rebuild` | 202, `queued` | 403 |
 | `GET /api/index/status` | 200, model, store, counts, problem | |
@@ -181,7 +181,23 @@ Document responses carry an `index` object (status, progress, error), or `null` 
   appears once. Each ranking is read 50 deep.
 - **Response:** `score` is the fused score. `similarity` (cosine) and
   `keyword_score` (BM25) are `null` when that side did not return the chunk.
-- **Reranking** (Phase 5) goes between fusion and cutting the list to `top_k`.
+
+### Reranking
+
+- **Model:** `cross-encoder/mmarco-mMiniLMv2-L12-H384-v1`, pinned revision, its
+  8-bit AVX2 ONNX export. It reads the query and one passage together, so it is
+  more precise than comparing vectors, and much slower.
+- **Flow:** the best `RERANK_CANDIDATES` (20) hybrid results, never fewer than
+  `top_k`, are scored and re-sorted, then cut to `top_k`. Citations and the other
+  scores are unchanged.
+- **Long passages:** a query and passage over 512 tokens are scored in
+  overlapping windows, and the best window counts. Nothing is cut off.
+- **Fallback:** if the reranker is off, not installed, fails, or the query is
+  longer than half its input, results keep the hybrid order and the response says
+  `reranked: false`. A model that fails to load is not retried until restart.
+- **Response:** `rerank_score` is the model's raw output (`null` if not
+  reranked). `score` is still the RRF score, so it is not in order when
+  `reranked` is true.
 
 ## Planned RAG architecture
 
@@ -197,7 +213,7 @@ Query:
 
 ```
 question ─┬─> dense search (Qdrant) ─┐
-          └─> keyword search (BM25) ─┴─> RRF fusion -> cross-encoder rerank
+          └─> keyword search (BM25) ─┴─> RRF fusion -> cross-encoder rerank   (built)
                         -> prompt with numbered sources -> Groq
                         -> answer + citations
 ```

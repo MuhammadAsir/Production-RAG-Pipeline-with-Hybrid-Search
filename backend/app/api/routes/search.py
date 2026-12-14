@@ -14,5 +14,11 @@ router = APIRouter(tags=["search"])
 def search(body: SearchRequest, request: Request, session: Annotated[Session, Depends(get_session)]):
     state = request.app.state
     return search_service.search(
-        session, state.embedder, state.vector_store, state.keyword_index, body
+        session,
+        state.embedder,
+        state.vector_store,
+        state.keyword_index,
+        body,
+        reranker=state.reranker,
+        candidates=state.settings.rerank_candidates,
     )

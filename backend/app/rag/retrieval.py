@@ -1,7 +1,7 @@
 """Retrievers turn a query into ranked chunk references.
 
-They share one shape, so they can be combined. A reranker (a later phase) would
-reorder what ``HybridRetriever`` returns before the list is cut to size.
+They share one shape, so they can be combined. The search service reranks what
+``HybridRetriever`` returns before the list is cut to size.
 """
 
 from collections.abc import Mapping, Sequence

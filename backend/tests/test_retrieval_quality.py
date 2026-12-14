@@ -11,7 +11,7 @@ from uuid import uuid5, NAMESPACE_URL
 import pytest
 
 from app.core.config import Settings
-from app.rag.factory import build_embedder
+from app.rag.factory import build_embedder, build_reranker
 from app.rag.keyword import KeywordIndex
 from app.rag.retrieval import DenseRetriever, HybridRetriever, KeywordRetriever
 from app.rag.text import embedding_text
@@ -36,8 +36,33 @@ CASES = {
 }
 
 
+CANDIDATES = 20  # the RERANK_CANDIDATES default
+
+
+class Reranked:
+    """Hybrid search followed by the cross-encoder, as the search API does it."""
+
+    def __init__(self, hybrid, reranker, texts):
+        self.hybrid, self.reranker, self.texts = hybrid, reranker, texts
+
+    def retrieve(self, query, limit, document_ids=None):
+        hits = self.hybrid.retrieve(query, max(limit, CANDIDATES), document_ids)
+        head = hits[:CANDIDATES]
+        scores = self.reranker.score(query, [self.texts[hit.document_id] for hit in head])
+        order = sorted(range(len(head)), key=lambda i: -scores[i])
+        return ([head[i] for i in order] + hits[CANDIDATES:])[:limit]
+
+
 @pytest.fixture(scope="module")
-def retrievers():
+def reranker():
+    reranker = build_reranker(Settings())
+    if not reranker.available():
+        pytest.skip("model not downloaded: python -m app.download_model")
+    return reranker
+
+
+@pytest.fixture(scope="module")
+def retrievers(reranker):
     embedder = build_embedder(Settings())
     if not embedder.available():
         pytest.skip("model not downloaded: python -m app.download_model")
@@ -51,10 +76,13 @@ def retrievers():
         keywords = KeywordIndex()
         keywords.sync(IDS, lambda i: [(0, CORPUS[IDS.index(i)][passage])])
         dense, keyword = DenseRetriever(embedder, store), KeywordRetriever(keywords)
+        hybrid = HybridRetriever({"dense": dense, "keyword": keyword})
+        texts = {i: topic[passage] for i, topic in zip(IDS, CORPUS, strict=True)}
         built[passage] = {
             "dense": dense,
             "keyword": keyword,
-            "hybrid": HybridRetriever({"dense": dense, "keyword": keyword}),
+            "hybrid": hybrid,
+            "reranked": Reranked(hybrid, reranker, texts),
         }
     return built
 
@@ -79,6 +107,7 @@ def test_retrieval_quality(retrievers, case):
     if required:
         assert top3["dense"] >= required
         assert top3["hybrid"] >= required
+        assert top3["reranked"] >= required
 
 
 # Records that differ only by an identifier: meaning alone cannot tell them apart.
@@ -97,7 +126,7 @@ RECORDS = {
 
 
 @pytest.mark.parametrize("language", RECORDS)
-def test_hybrid_tells_look_alike_records_apart(language):
+def test_hybrid_tells_look_alike_records_apart(language, reranker):
     embedder = build_embedder(Settings())
     if not embedder.available():
         pytest.skip("model not downloaded: python -m app.download_model")
@@ -116,8 +145,13 @@ def test_hybrid_tells_look_alike_records_apart(language):
             retriever.retrieve(question.format(code), 1)[0].document_id == document_id
             for document_id, code in zip(ids, CODES, strict=True)
         )
-        for name, retriever in (("dense", dense), ("hybrid", hybrid))
+        for name, retriever in (
+            ("dense", dense),
+            ("hybrid", hybrid),
+            ("reranked", Reranked(hybrid, reranker, dict(zip(ids, texts, strict=True)))),
+        )
     }
     print(f"\nlook-alike records, {language}: first place {first} of {len(CODES)}")
     assert first["hybrid"] > first["dense"]
     assert first["hybrid"] >= 0.8 * len(CODES)
+    assert first["reranked"] >= 0.8 * len(CODES)

@@ -46,6 +46,7 @@ export interface SearchResult {
   score: number;
   similarity: number | null;
   keyword_score: number | null;
+  rerank_score: number | null;
   document_id: string;
   filename: string;
   file_type: "pdf" | "txt" | "md";
@@ -58,6 +59,8 @@ export interface SearchResult {
 export interface SearchResponse {
   results: SearchResult[];
   unindexed_documents: number;
+  /** False means the results are in hybrid search order. */
+  reranked: boolean;
 }
 
 /** A failed API call, with a message that can be shown to the user. */

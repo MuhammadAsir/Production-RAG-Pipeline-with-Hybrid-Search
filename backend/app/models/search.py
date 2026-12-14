@@ -22,9 +22,10 @@ class SearchRequest(BaseModel):
 
 class SearchResult(BaseModel):
     rank: int
-    score: float  # fused rank score; results are ordered by it
+    score: float  # fused rank score; the order, unless the response says reranked
     similarity: float | None = None  # cosine, if meaning-based search found it
     keyword_score: float | None = None  # BM25, if a query word matched
+    rerank_score: float | None = None  # cross-encoder logit; only if reranked
     document_id: UUID
     filename: str
     file_type: FileType
@@ -40,3 +41,4 @@ class SearchResponse(BaseModel):
     results: list[SearchResult]
     model: str
     unindexed_documents: int  # not searchable (yet)
+    reranked: bool = False  # false means hybrid search order
