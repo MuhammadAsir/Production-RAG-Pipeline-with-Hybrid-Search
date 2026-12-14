@@ -4,10 +4,10 @@ A document intelligence platform: upload documents, ask questions, and get
 context-grounded answers with citations. The long-term goal is a modular RAG
 system with measurable retrieval quality.
 
-**Status: Phase 5 (reranking).** You can upload PDF, TXT and Markdown documents
-and search them by meaning and by exact words, in Bangla or English; a second
-model then reorders the best results. Everything runs on the CPU, on your
-machine. Chat is not built yet.
+**Status: Phase 6 (answers with citations).** You can upload PDF, TXT and
+Markdown documents, search them by meaning and by exact words in Bangla or
+English, and ask questions on the Chat page. Search runs on the CPU, on your
+machine. Chat answers are written by a model hosted by Groq.
 
 ## Technology stack
 
@@ -18,7 +18,7 @@ machine. Chat is not built yet.
 | Ingestion | PyMuPDF, custom chunker | |
 | Retrieval | multilingual-e5-small (FastEmbed, ONNX), Qdrant, BM25, RRF, mMARCO cross-encoder reranking | |
 | Data | SQLAlchemy with SQLite, files on local disk | PostgreSQL |
-| Generation | | Groq API |
+| Generation | Groq API (`openai/gpt-oss-120b`), free plan | |
 
 ## Project structure
 
@@ -49,7 +49,7 @@ npm install
 cd ..
 ```
 
-No `.env` file is needed. Uploaded files, the SQLite database, the two models
+Only chat needs a `.env` file (see [Chat](#chat)). Uploaded files, the SQLite database, the two models
 (about 135 MB each) and the search index are created in `backend/data/`, which
 Git ignores. After pulling new code, run the install commands again. The model
 download is the only step that needs internet. Without the embedding model,
@@ -85,6 +85,29 @@ npm run dev
 The dashboard's "Backend status" card should show **Online**. Upload files on
 the Documents page, wait until they show **Searchable**, then use the Search
 page. Documents uploaded before Phase 3 are indexed automatically.
+
+## Chat
+
+1. Create a free key at <https://console.groq.com/keys>.
+2. Copy `.env.example` to `.env` in the repository root and put the key after
+   `GROQ_API_KEY=`. Git ignores `.env`. Only the backend reads the key.
+3. Restart the backend.
+
+**What leaves your machine:** each question, with the best matching passages and
+their filenames, is sent to Groq in the United States. Groq states that it does
+not retain this by default, apart from up to 30 days for abuse and reliability
+checks, which you can switch off under
+[Data Controls](https://console.groq.com/settings/data-controls). Do not use chat
+for documents that must stay private.
+
+- Answers use only the retrieved passages. If they do not contain the answer, or
+  the model cites none of them, you are told it was not found.
+- A citation shows which passage the model used, not that it supports every word.
+  Open it and check. Page numbers are the PDF's physical pages.
+- Each question stands alone: follow-ups such as "and for contractors?" do not
+  see the earlier question.
+- Groq's free limits are small and can change (in December 2026: 10 requests a
+  minute, 100 a day, 8,000 tokens a minute). Long Bangla passages use many tokens.
 
 ## Search limitations
 

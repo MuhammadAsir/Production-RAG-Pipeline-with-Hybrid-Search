@@ -41,6 +41,22 @@ for 90% of queries, with dense, hybrid and reranked search. Cross-language, mixe
 and Banglish cases are only reported, as are first-place figures for each method.
 The set is small (16 topics), so treat it as a smoke test, not a benchmark.
 
+## Chat
+
+The default tests use a fake model: no key, network or quota. To try the real
+one (needs `GROQ_API_KEY`; 4 requests; sends only made-up text):
+
+```powershell
+cd backend
+.\.venv\Scripts\python.exe -m pytest -m llm -s
+```
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `GROQ_API_KEY` | empty | Needed for chat only |
+| `LLM_MODEL` | `openai/gpt-oss-120b` | A Groq model with strict structured output |
+| `CHAT_TOP_K` | 5 | Passages retrieved for an answer (1 to 10) |
+
 ## Ingestion settings
 
 Set in `.env`; defaults are shown in `.env.example`.

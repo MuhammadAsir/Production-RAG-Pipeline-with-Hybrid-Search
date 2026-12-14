@@ -199,6 +199,28 @@ Document responses carry an `index` object (status, progress, error), or `null` 
   reranked). `score` is still the RRF score, so it is not in order when
   `reranked` is true.
 
+### Answering (built)
+
+```
+question -> the search above (top 5) -> numbered sources -> Groq -> check citations
+```
+
+| Method and path | Success | Errors |
+| --- | --- | --- |
+| `POST /api/chat` (`question`, `document_ids`) | 200, `answered`, `answer`, `citations`, `model`, `reranked`, `unindexed_documents` | 403, 422, 429, 502, 503 |
+
+- **Client** (`rag/generation.py`): one `httpx` call with low reasoning effort and
+  a strict JSON schema, `{found, answer, sources}`. Provider errors become fixed messages;
+  the key, prompt and response body are never logged.
+- **Context** (`services/chat.py`): whole passages, best first, until an estimated
+  4,500 tokens. Sources travel as JSON, so document text cannot break out, and the
+  instructions say to treat it as data. That lowers the risk of prompt injection
+  but cannot remove it.
+- **Citations:** the model writes only source numbers, in the text and in `sources`. Filename and pages come
+  from SQLite. Unknown numbers are removed.
+- **Not found:** no passages (the model is not called), `found: false`, or no
+  valid number. No score threshold is used: reranker scores are not calibrated.
+
 ## Planned RAG architecture
 
 Ingestion:

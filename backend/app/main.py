@@ -19,6 +19,7 @@ from app.db.session import build_engine
 from app.db.tables import Base
 from app.rag.embeddings import Embedder
 from app.rag.factory import build_embedder, build_reranker, build_vector_store
+from app.rag.generation import Generator, GroqGenerator
 from app.rag.keyword import KeywordIndex
 from app.rag.reranking import Reranker
 from app.rag.vector_store import VectorStore
@@ -34,6 +35,7 @@ def create_app(
     embedder: Embedder | None = None,
     vector_store: VectorStore | None = None,
     reranker: Reranker | None = None,
+    generator: Generator | None = None,
 ) -> FastAPI:
     settings = settings or get_settings()
     configure_logging(settings.log_level, settings.log_format)
@@ -43,6 +45,7 @@ def create_app(
         reranker = reranker or build_reranker(settings)
     else:
         reranker = None
+    generator = generator or GroqGenerator(settings.groq_api_key, settings.llm_model)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -65,6 +68,7 @@ def create_app(
         app.state.embedder, app.state.vector_store = embedder, store
         app.state.keyword_index = KeywordIndex()  # built on the first search
         app.state.reranker = reranker
+        app.state.generator = generator
         app.state.indexer, app.state.worker = indexer, worker
         if settings.indexing_worker:
             worker.start()

@@ -9,3 +9,5 @@ pymupdf==1.28.2
 # Local embeddings (ONNX, CPU) and the vector store.
 fastembed==0.9.1
 qdrant-client==1.20.1
+# Calls the Groq API.
+httpx==0.29.0

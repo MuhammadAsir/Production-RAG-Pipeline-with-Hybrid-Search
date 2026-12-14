@@ -60,8 +60,10 @@ class Settings(BaseSettings):
     qdrant_url: str | None = None
     qdrant_api_key: SecretStr | None = None
 
-    # Reserved for later phases.
+    # Chat answers. See app/rag/generation.py. Backend only: never sent to clients.
     groq_api_key: SecretStr | None = None
+    llm_model: str = "openai/gpt-oss-120b"
+    chat_top_k: int = Field(default=5, ge=1, le=10)  # passages given to the model
 
     @field_validator("cors_origins", "allowed_hosts", mode="before")
     @classmethod

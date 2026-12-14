@@ -63,6 +63,25 @@ export interface SearchResponse {
   reranked: boolean;
 }
 
+/** Mirrors backend/app/models/chat.py. */
+export interface Citation {
+  number: number;
+  document_id: string;
+  filename: string;
+  chunk_index: number;
+  page_start: number | null;
+  page_end: number | null;
+  text: string;
+}
+
+export interface ChatResponse {
+  /** False means the answer says the documents do not contain it. */
+  answered: boolean;
+  answer: string;
+  citations: Citation[];
+  unindexed_documents: number;
+}
+
 /** A failed API call, with a message that can be shown to the user. */
 export class ApiError extends Error {
   constructor(
@@ -134,6 +153,17 @@ export async function searchDocuments(
     body: JSON.stringify({ query, top_k: topK }),
     // The first search also loads the model.
     signal: AbortSignal.timeout(60000),
+  });
+  return response.json();
+}
+
+export async function askQuestion(question: string): Promise<ChatResponse> {
+  const response = await request("/api/chat", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ question }),
+    // Search, then the model's reply.
+    signal: AbortSignal.timeout(90000),
   });
   return response.json();
 }
