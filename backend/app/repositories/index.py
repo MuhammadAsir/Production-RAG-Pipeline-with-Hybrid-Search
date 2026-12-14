@@ -91,6 +91,12 @@ class IndexRepository:
         self.session.flush()
         return sum(self.queue(row.document_id) for row in self.all())
 
+    def completed_ids(self) -> Sequence[UUID]:
+        query = select(DocumentIndex.document_id).where(
+            DocumentIndex.status == IndexStatus.COMPLETED
+        )
+        return self.session.scalars(query).all()
+
     def count_unindexed(self, document_ids: Sequence[UUID] | None = None) -> int:
         query = select(func.count()).where(DocumentIndex.status != IndexStatus.COMPLETED)
         if document_ids:

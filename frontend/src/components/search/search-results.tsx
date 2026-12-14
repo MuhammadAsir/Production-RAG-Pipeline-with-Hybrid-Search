@@ -7,6 +7,13 @@ function location(result: SearchResult): string {
   return end === null || end === start ? `Page ${start}` : `Pages ${start}–${end}`;
 }
 
+function matched({ similarity, keyword_score }: SearchResult): string {
+  const parts = [];
+  if (similarity !== null) parts.push(`Similarity ${similarity.toFixed(3)}`);
+  if (keyword_score !== null) parts.push("Keyword match");
+  return parts.join(" · ");
+}
+
 export function SearchResults({ results }: { results: SearchResult[] }) {
   return (
     <ol className="flex flex-col gap-3" aria-label="Search results">
@@ -16,7 +23,7 @@ export function SearchResults({ results }: { results: SearchResult[] }) {
             <div className="flex flex-wrap items-baseline justify-between gap-x-3">
               <h2 className="min-w-0 font-medium wrap-anywhere">{result.filename}</h2>
               <p className="text-xs text-muted-foreground">
-                {location(result)} · Similarity {result.score.toFixed(3)}
+                {location(result)} · {matched(result)}
               </p>
             </div>
             {/* Rendered as plain text: document content is untrusted. */}

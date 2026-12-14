@@ -19,6 +19,7 @@ from app.db.session import build_engine
 from app.db.tables import Base
 from app.rag.embeddings import Embedder
 from app.rag.factory import build_embedder, build_vector_store
+from app.rag.keyword import KeywordIndex
 from app.rag.vector_store import VectorStore
 from app.services.documents import DocumentService
 from app.services.indexing import Indexer, IndexWorker
@@ -56,6 +57,7 @@ def create_app(
         )
         worker = IndexWorker(indexer)
         app.state.embedder, app.state.vector_store = embedder, store
+        app.state.keyword_index = KeywordIndex()  # built on the first search
         app.state.indexer, app.state.worker = indexer, worker
         if settings.indexing_worker:
             worker.start()

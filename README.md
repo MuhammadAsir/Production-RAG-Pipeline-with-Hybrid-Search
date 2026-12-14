@@ -4,8 +4,8 @@ A document intelligence platform: upload documents, ask questions, and get
 context-grounded answers with citations. The long-term goal is a modular RAG
 system with measurable retrieval quality.
 
-**Status: Phase 3 (indexing and dense retrieval).** You can upload PDF, TXT and
-Markdown documents and search them by meaning in Bangla or English. Everything
+**Status: Phase 4 (hybrid search).** You can upload PDF, TXT and Markdown
+documents and search them by meaning and by exact words, in Bangla or English. Everything
 runs on the CPU, on your machine. Chat is not built yet.
 
 ## Technology stack
@@ -15,7 +15,7 @@ runs on the CPU, on your machine. Chat is not built yet.
 | Frontend | Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS 4, shadcn/ui, Lucide | |
 | Backend | Python 3.13, FastAPI, Pydantic, Uvicorn | |
 | Ingestion | PyMuPDF, custom chunker | |
-| Retrieval | multilingual-e5-small (FastEmbed, ONNX), Qdrant | BM25, RRF, cross-encoder reranking |
+| Retrieval | multilingual-e5-small (FastEmbed, ONNX), Qdrant, BM25, RRF | Cross-encoder reranking |
 | Data | SQLAlchemy with SQLite, files on local disk | PostgreSQL |
 | Generation | | Groq API |
 
@@ -82,6 +82,10 @@ page. Documents uploaded before Phase 3 are indexed automatically.
 
 - The similarity score is not a percentage of correctness. It usually falls
   between 0.7 and 1.0; compare scores only within one search.
+- Combining the two rankings helps find codes, names and numbers, but for
+  reworded questions the best passage is often not listed first.
+- Keyword matching is exact: it does not link word forms such as "refund" and
+  "refunds", or ছুটি and ছুটির. Matching by meaning covers much of that.
 - Bangla typed in English letters ("Banglish") works poorly.
 - Scanned PDFs and legacy Bijoy/SutonnyMJ fonts are not supported.
 - Bangla text extracted from PDFs can contain broken words. Some PDFs, for

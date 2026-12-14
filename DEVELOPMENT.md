@@ -37,7 +37,8 @@ cd backend
 ```
 
 English-to-English and Bangla-to-Bangla must put the right passage in the top 3
-for 90% of queries. Cross-language, mixed and Banglish cases are only reported.
+for 90% of queries, with dense and with hybrid search. Cross-language, mixed and
+Banglish cases are only reported, as are first-place figures for each method.
 The set is small (16 topics), so treat it as a smoke test, not a benchmark.
 
 ## Ingestion settings

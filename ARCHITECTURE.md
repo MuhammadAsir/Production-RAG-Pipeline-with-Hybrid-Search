@@ -116,7 +116,7 @@ records its first and last page.
 
 There is no authentication yet, so run the API on localhost only.
 
-## Indexing and dense retrieval (built)
+## Indexing and retrieval (built)
 
 ```
 ready document -> document_index row (pending)
@@ -124,7 +124,8 @@ ready document -> document_index row (pending)
      -> split into windows that fit the model
      -> "passage: " + window -> embed -> upsert to Qdrant -> save progress
 
-query -> NFC -> "query: " + text -> embed -> Qdrant nearest neighbours
+query ─┬─> NFC -> "query: " + text -> embed -> Qdrant nearest ──┐
+       └─> words -> BM25 over an in-memory index ──────────────┴─> RRF
       -> read text and references from SQLite
 ```
 
@@ -167,13 +168,28 @@ Document responses carry an `index` object (status, progress, error), or `null` 
 | `document_index` | `document_id`, `status`, `model`, `indexed_chunks`, `total_chunks`, `truncated_chunks` (unused), `attempts`, `error_message`, `available_at` |
 | `vector_cleanup` | `document_id`, `requested_at` |
 
+### Hybrid search
+
+- **Keyword ranking** (`rag/keyword.py`): BM25 over an inverted index held in
+  memory and built from SQLite on the first search. It covers documents shown as
+  Searchable; only new ones are read on later searches. Words keep Bangla vowel
+  signs, scripts written together are split, Bangla digits equal ASCII digits,
+  and very common words are ignored. It is rebuilt after a restart.
+- **Fusion** (`rag/fusion.py`): each ranking gives a chunk `1 / (60 + rank)`,
+  and the sums decide the order. Only ranks are used, because cosine and BM25
+  scales differ. A chunk is identified by document id and chunk index, so it
+  appears once. Each ranking is read 50 deep.
+- **Response:** `score` is the fused score. `similarity` (cosine) and
+  `keyword_score` (BM25) are `null` when that side did not return the chunk.
+- **Reranking** (Phase 5) goes between fusion and cutting the list to `top_k`.
+
 ## Planned RAG architecture
 
 Ingestion:
 
 ```
 upload -> parse -> chunk -> embed -> Qdrant        (built)
-                      └──> BM25 index
+                      └──> BM25 index              (built)
           document and chunk metadata -> PostgreSQL
 ```
 

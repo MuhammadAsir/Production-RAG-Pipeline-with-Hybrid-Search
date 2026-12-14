@@ -66,9 +66,9 @@ export function SearchPanel() {
         </div>
       </form>
       <p className="text-xs text-muted-foreground">
-        The similarity score is not a percentage of correctness. Scores usually fall
-        between 0.7 and 1.0, so compare them only within one search. Bangla typed in
-        English letters works poorly.
+        Results combine matching by meaning and by exact words. Similarity is not a
+        percentage of correctness: compare it only within one search. Bangla typed
+        in English letters works poorly.
       </p>
 
       {error && (

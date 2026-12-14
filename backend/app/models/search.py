@@ -22,7 +22,9 @@ class SearchRequest(BaseModel):
 
 class SearchResult(BaseModel):
     rank: int
-    score: float  # cosine similarity; only comparable within one search
+    score: float  # fused rank score; results are ordered by it
+    similarity: float | None = None  # cosine, if meaning-based search found it
+    keyword_score: float | None = None  # BM25, if a query word matched
     document_id: UUID
     filename: str
     file_type: FileType

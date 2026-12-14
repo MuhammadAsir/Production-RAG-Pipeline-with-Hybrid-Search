@@ -44,6 +44,8 @@ export interface DocumentList {
 export interface SearchResult {
   rank: number;
   score: number;
+  similarity: number | null;
+  keyword_score: number | null;
   document_id: string;
   filename: string;
   file_type: "pdf" | "txt" | "md";
