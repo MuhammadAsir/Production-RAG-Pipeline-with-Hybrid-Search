@@ -3,16 +3,34 @@
 ## Separation
 
 ```
-Browser ──> Next.js (UI only)
+Browser ──> Next.js on Vercel (UI only)
+   │  └── sign in / sign up ──> Supabase Auth ──> signed JWT
    │
-   └──── HTTP/JSON ────> FastAPI ──> services ──> rag pipeline
-                                        │              │
-                                     SQLite       embedding model,
-                             (PostgreSQL later)   Qdrant (Groq later)
+   └── HTTPS + Authorization: Bearer <JWT> ──> Caddy ──> FastAPI ──> services ──> rag pipeline
+                                                           │              │
+                                                      SQLite        embedding model,
+                                                  (PostgreSQL ready) Qdrant, Groq
 ```
 
 The browser calls the API directly, restricted by CORS. The frontend holds no
-secrets: provider keys and database URLs exist only in the backend.
+secrets: provider keys, the JWT secret and database URLs exist only in the backend.
+The API verifies every token itself and derives the user from the verified `sub`
+claim; see [docs/SECURITY.md](docs/SECURITY.md).
+
+## Multi-user model
+
+- `documents.owner_id` records who uploaded a file. Every service and repository
+  query that returns documents is scoped by it, so another user's document answers
+  like a missing one (404).
+- Search and chat resolve the caller's document ids on the server
+  (`services/workspace.py`) and pass only those to the retrievers, whose own
+  "empty list means all" behaviour is therefore never reachable by a client.
+- The **demo workspace** is the same code with a reserved owner id
+  (`DEMO_OWNER_ID`) behind public, read-only, rate-limited `/api/demo/*` routes.
+  Tokens carrying that id are rejected.
+- Quotas (`usage_counters`) and a per-minute limiter protect Groq and the CPU.
+- Schema upgrades for older databases run at startup (`db/migrate.py`);
+  `python -m app.claim_legacy <user id>` assigns pre-auth documents to one user.
 
 ## Modules
 
@@ -27,7 +45,7 @@ secrets: provider keys and database URLs exist only in the backend.
 | `db/` | SQLAlchemy engine and tables | nothing internal |
 | `rag/` | Extraction, chunking, embeddings, vector store, retrieval; later generation | models, core (in `factory.py`) |
 | `models/` | Pydantic schemas and shared enums | nothing internal |
-| `core/` | Configuration, logging, errors, middleware | nothing internal |
+| `core/` | Configuration, logging, errors, middleware, token verification (`auth.py`), rate limiting | nothing internal |
 
 `rag/` must not import FastAPI or `api/`, so it can be evaluated on its own.
 
@@ -35,13 +53,22 @@ secrets: provider keys and database URLs exist only in the backend.
 
 | Path | Responsibility |
 | --- | --- |
-| `app/` | Routes: dashboard, documents, search, chat |
-| `components/documents/` | Upload, list, index progress and delete documents |
-| `components/search/` | Query form and results |
-| `components/layout/` | Shell, navigation, page header, empty state |
-| `components/dashboard/` | Dashboard widgets |
+| `app/` | Routes: landing (`/`), `login`, `register`, public `demo`, and the signed-in `(workspace)` group: dashboard, documents, chat, search, pipeline |
+| `components/landing/` | Hero graphic, pipeline and hybrid-retrieval visualisations, citation example |
+| `components/workspace/` | Workspace provider (documents, API mode, source drawer), scope picker |
+| `components/chat/`, `components/search/` | Chat with citation buttons; search results with technical details |
+| `components/pdf/` | One-page PDF viewer (pdf.js), loaded only when a source is opened |
+| `components/documents/`, `components/dashboard/` | Upload, list, index/OCR progress; dashboard widgets |
+| `components/auth/`, `components/layout/` | Sign-in form; shell, navigation, theme toggle, route guard |
 | `components/ui/` | shadcn/ui components |
-| `lib/` | API client, public configuration, navigation items |
+| `lib/` | API client, Supabase client and auth context, configuration |
+
+`lib/api.ts` offers the same `WorkspaceApi` interface for the signed-in workspace
+and the public demo, so chat, search and the source viewer are shared. The route
+guard is a convenience; the backend enforces access.
+
+3D was deliberately not used: the hero is a light SVG and the visualisations use
+CSS and Motion, with reduced-motion support, so no WebGL bundle is loaded.
 
 `lib/api.ts` is the only place that calls the backend. Its types mirror the
 Pydantic models and are kept in step by hand for now.
@@ -257,7 +284,7 @@ question -> the search above (top 5) -> numbered sources -> Groq -> check citati
 
 Document responses carry an `ocr` object, or `null` if no page was flagged.
 
-## Planned RAG architecture
+## RAG architecture
 
 Ingestion:
 
@@ -271,9 +298,9 @@ Query:
 
 ```
 question ─┬─> dense search (Qdrant) ─┐
-          └─> keyword search (BM25) ─┴─> RRF fusion -> cross-encoder rerank   (built)
+          └─> keyword search (BM25) ─┴─> RRF fusion -> cross-encoder rerank
                         -> prompt with numbered sources -> Groq
-                        -> answer + citations
+                        -> answer + citations                                  (all built)
 ```
 
 Each stage should sit behind a small interface so it can be swapped or measured

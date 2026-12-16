@@ -141,6 +141,7 @@ def test_indexing_again_does_not_duplicate_windows(client):
 
 
 def test_query_longer_than_the_model_reads_is_rejected(client, embedder):
+    add(client, "a.txt", b"Some text to search.")
     embedder.embed_query = lambda text: (_ for _ in ()).throw(TextTooLong())
     response = client.post("/api/search", json={"query": "long question"})
     assert (response.status_code, response.json()["error"]["code"]) == (422, "query_too_long")

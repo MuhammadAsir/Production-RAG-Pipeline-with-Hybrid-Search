@@ -1,173 +1,131 @@
+<div align="center">
+
 # RAGFlow
 
-A document intelligence platform: upload documents, ask questions, and get
-context-grounded answers with citations. The long-term goal is a modular RAG
-system with measurable retrieval quality.
+**Ask your documents. Get cited answers.**
 
-**Status: Phase 6 (answers with citations).** You can upload PDF, TXT and
-Markdown documents, search them by meaning and by exact words in Bangla or
-English, and ask questions on the Chat page. Search runs on the CPU, on your
-machine. Chat answers are written by a model hosted by Groq.
+Upload PDFs, text and Markdown, search them by meaning *and* exact words, and see the page every answer came from. Works in English and Bengali.
 
-## Technology stack
+[Live demo](#live-demo) · [Architecture](ARCHITECTURE.md) · [Deployment](docs/DEPLOYMENT.md) · [Security](docs/SECURITY.md) · [Limitations](docs/LIMITATIONS.md)
 
-| Layer | Now | Planned |
-| --- | --- | --- |
-| Frontend | Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS 4, shadcn/ui, Lucide | |
-| Backend | Python 3.13, FastAPI, Pydantic, Uvicorn | |
-| Ingestion | PyMuPDF, custom chunker | |
-| Retrieval | multilingual-e5-small (FastEmbed, ONNX), Qdrant, BM25, RRF, mMARCO cross-encoder reranking | |
-| Data | SQLAlchemy with SQLite, files on local disk | PostgreSQL |
-| Generation | Groq API (`openai/gpt-oss-120b`), free plan | |
+</div>
 
-## Project structure
+## Live demo
 
+**Not deployed yet.** A public demo (`/demo`, no account needed) is built in; the link will be added here after the checklist in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#verify-before-sharing-the-link) passes. Until then, run it locally (below).
+
+## Screenshots
+
+*Screenshots are added after the first deployment; see [docs/screenshots](docs/screenshots).*
+
+## What it does
+
+| | |
+| --- | --- |
+| **Hybrid search** | Dense vectors (multilingual-e5-small) and BM25 with Bengali-aware tokens, merged by Reciprocal Rank Fusion, then re-scored by a cross-encoder |
+| **Grounded answers** | Groq `openai/gpt-oss-120b` may use only the retrieved passages, or says it cannot answer |
+| **Page citations** | Numbered sources open the original PDF at the cited page, with the passage shown |
+| **Bengali + OCR** | Bengali tokenization; damaged Bengali PDF pages can be re-read with Tesseract |
+| **Private by default** | Sign-in, per-user documents and search, rate limits and quotas |
+| **Recruiter demo** | Read-only sample workspace with four documents and ready-made questions, no sign-up |
+| **Visual pipeline** | An interactive view of every stage, plus a live rank-fusion example |
+
+```mermaid
+flowchart LR
+  U[Upload] --> X[Extract / OCR] --> C[Chunk] --> E[Embed]
+  E --> V[(Qdrant)]
+  C --> K[(BM25)]
+  Q[Question] --> V & K
+  V & K --> F[Rank fusion] --> R[Rerank] --> P[Context] --> G[Groq answer] --> T[Page citations]
 ```
-frontend/         Next.js web app
-backend/          FastAPI service
-infrastructure/   Docker Compose for optional local services
-docs/             Roadmap and further notes
-.env.example      Backend and Compose settings template
-```
+
+## How hybrid search works
+
+A question runs two searches. **Meaning search** compares embedding vectors, so "getting my money back" finds a passage about refunds. **Keyword search** (BM25) finds exact terms such as error codes or names. Each returns a ranked list. **Reciprocal Rank Fusion** gives every passage `1 / (60 + rank)` from each list and adds them up, so passages both methods like rise to the top without matching score scales. A cross-encoder then re-reads the best 20 candidates against the question, and the top few go to the model.
+
+## How citations work
+
+The model sees numbered passages and writes only source numbers. Filenames and pages come from the passages that were really retrieved, not from the model. An answer that cites none of them is reported as "not found". A citation shows which passage was used, not that it supports every word: open it and check. See [ARCHITECTURE.md](ARCHITECTURE.md#answering-built).
+
+## Technology
+
+| Layer | Stack |
+| --- | --- |
+| Frontend | Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS 4, shadcn/ui, Motion, pdf.js, Supabase Auth client |
+| Backend | Python, FastAPI, Pydantic, SQLAlchemy, Uvicorn, PyJWT |
+| RAG | PyMuPDF, Tesseract, FastEmbed (multilingual-e5-small), embedded Qdrant, BM25, RRF, mMARCO cross-encoder, Groq |
+| Data | SQLite (PostgreSQL-ready), files on disk |
+| Hosting target | Vercel Hobby, one Linux server with Caddy, Supabase Auth |
 
 ## Local setup
 
-Requires Node.js 20.9+ and Python 3.13. Commands are for PowerShell, from the
-repository root.
+Needs Node.js 20.9+ and Python 3.12 or 3.13. PowerShell, from the repository root:
 
 ```powershell
 # Backend
 cd backend
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
-.\.venv\Scripts\python.exe -m app.download_model   # once, needs internet
+.\.venv\Scripts\python.exe -m app.download_model     # once, needs internet
+.\.venv\Scripts\python.exe -m app.seed_demo          # optional: the sample documents
 cd ..
 
 # Frontend
 cd frontend
 npm install
+copy .env.example .env.local     # add your Supabase URL and anon key to sign in
 cd ..
 ```
 
-Only chat needs a `.env` file (see [Chat](#chat)). Uploaded files, the SQLite database, the two models
-(about 135 MB each) and the search index are created in `backend/data/`, which
-Git ignores. After pulling new code, run the install commands again. The model
-download is the only step that needs internet. Without the embedding model,
-uploads still work and wait to be indexed; without the reranker, search works in
-hybrid order.
-
-The reranker,
-[mmarco-mMiniLMv2-L12](https://huggingface.co/cross-encoder/mmarco-mMiniLMv2-L12-H384-v1),
-is published under Apache-2.0, but it was trained on MS MARCO data, which
-Microsoft released for non-commercial research. Check that this suits you before
-any commercial use, or set `RERANKER_ENABLED=false`.
-
-PDF text extraction uses [PyMuPDF](https://pymupdf.readthedocs.io/), which is
-licensed under AGPL-3.0 or a commercial licence. Check that this suits you before
-distributing or hosting the app.
-
-## Run
-
-Use two terminals.
+Run in two terminals:
 
 ```powershell
-# Terminal 1: API on http://127.0.0.1:8000 (docs at /docs)
-cd backend
-.\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --port 8000
+cd backend;  .\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --port 8000
+cd frontend; npm run dev          # http://localhost:3000
 ```
+
+Open `/demo` for the sample workspace (no account). To use the signed-in workspace, create a free Supabase project, put its URL and anon key in `frontend/.env.local` and its JWT secret in `.env` as `AUTH_JWT_SECRET` ([details](DEVELOPMENT.md#sign-in-during-development)). Chat needs a free Groq key in `.env` as `GROQ_API_KEY`. Models, uploads and the index live in `backend/data/` (git-ignored). Without the embedding model, uploads wait to be indexed; without the reranker, search uses hybrid order.
+
+### OCR for damaged Bengali PDFs (optional)
+
+Some PDFs show Bengali correctly but store it scrambled. Such pages are flagged on upload. Run `python -m app.download_ocr` once (about 5 MB), then press **Run OCR** under the document. Only flagged pages are read, in the background. OCR makes mistakes: in one check 53 of 63 Bengali words on a page were exact, and English words, code and formulas on flagged pages suffer. **Fully scanned (image-only) PDFs are not supported.**
+
+## Deployment
+
+Frontend on Vercel Hobby, API on one small Linux server with Docker and Caddy, sign-in by Supabase. The guide includes the free-tier limits as read on 16 December 2026 (including Oracle's reported cut to 2 OCPU / 12 GB, idle-instance reclamation and Supabase's weekly pause) and an ARM64 model-file warning: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). `python -m app.check_deploy` verifies a server before you publish.
+
+## Environment variables
+
+Templates: [`.env.example`](.env.example) and [`frontend/.env.example`](frontend/.env.example); reference: [docs/ENVIRONMENT.md](docs/ENVIRONMENT.md). Only `NEXT_PUBLIC_*` values reach the browser, and none is a secret.
+
+## Security design
+
+Supabase issues the token; the API verifies it on every request and takes the user id only from the verified `sub`. Documents, search, chat and file preview are owner-scoped on the server; the demo is a separate read-only scope with its own limits; per-user rate limits and daily quotas protect the model allowance. Details and honest gaps: [docs/SECURITY.md](docs/SECURITY.md).
+
+## Testing
+
+| Check | Result |
+| --- | --- |
+| Backend (`pytest`) | **353 passed**, 20 deselected (they need the real models or a Groq key) |
+| Security tests | cross-user access, forged and expired tokens, algorithm confusion, quotas, rate limits, demo isolation, legacy-database upgrade |
+| Real-HTTP smoke test | run once against a production-mode server: auth, 404 isolation, demo, file preview, CORS, host check |
+| Frontend | `typecheck`, `lint` and `next build` pass |
+| Browser / device testing | **not done**; follow [docs/QA-CHECKLIST.md](docs/QA-CHECKLIST.md) |
+| Live deployment | **not done** |
 
 ```powershell
-# Terminal 2: web app on http://localhost:3000
-cd frontend
-npm run dev
+cd backend;  .\.venv\Scripts\python.exe -m pytest
+cd frontend; npm run typecheck; npm run lint; npm run build
 ```
 
-The dashboard's "Backend status" card should show **Online**. Upload files on
-the Documents page, wait until they show **Searchable**, then use the Search
-page. Documents uploaded before Phase 3 are indexed automatically.
+## Known limitations
 
-## OCR for damaged Bengali PDFs (optional)
+Fully scanned PDFs, tables and formulas, uneven multilingual reranking, single-process design, free-tier hosting caveats and more: [docs/LIMITATIONS.md](docs/LIMITATIONS.md).
 
-Some PDFs, often made with XeLaTeX, look right in a viewer but store Bengali
-with letters out of order and no spaces. Such pages are flagged when you upload.
-Set OCR up once, from `backend` (about 5 MB, needs internet):
+## Licensing
 
-```powershell
-.\.venv\Scripts\python.exe -m app.download_ocr
-```
+AGPL-3.0 (PyMuPDF requires it for a public service). The reranker was trained on MS MARCO-derived data for non-commercial research; do not assume commercial use is free. Groq and Supabase process data too. See [docs/LICENSING.md](docs/LICENSING.md).
 
-Then press **Run OCR** under the document. Only flagged pages are read, in the
-background, at about 3 to 6 seconds a page on a 2-core laptop. Everything stays
-on your machine. Documents uploaded before this feature must be deleted and
-uploaded again to be checked.
+## Future improvements
 
-- **English words, code and formulas on flagged pages suffer.** In one Bengali
-  programming book only 54% of the English words and identifiers survived, and
-  formulas became unreadable. Run OCR when the Bengali matters more.
-- OCR makes mistakes. On one page checked by hand, 53 of 63 Bengali words were
-  exact; before, none were.
-- It cannot be undone, except by deleting and uploading the document again.
-- Fully scanned PDFs are still not supported.
-
-## Chat
-
-1. Create a free key at <https://console.groq.com/keys>.
-2. Copy `.env.example` to `.env` in the repository root and put the key after
-   `GROQ_API_KEY=`. Git ignores `.env`. Only the backend reads the key.
-3. Restart the backend.
-
-**What leaves your machine:** each question, with the best matching passages and
-their filenames, is sent to Groq in the United States. Groq states that it does
-not retain this by default, apart from up to 30 days for abuse and reliability
-checks, which you can switch off under
-[Data Controls](https://console.groq.com/settings/data-controls). Do not use chat
-for documents that must stay private.
-
-- Answers use only the retrieved passages. If they do not contain the answer, or
-  the model cites none of them, you are told it was not found.
-- A citation shows which passage the model used, not that it supports every word.
-  Open it and check. Page numbers are the PDF's physical pages.
-- Pick one document on the Chat page, or ask across all of them.
-- A question that names a page ("page 10", "পৃষ্ঠা ১০", "pages 4-6") is answered
-  from that page's text, not by searching. Page numbers are the PDF's physical
-  pages, at most 5 per question. Passages can run into the neighbouring page,
-  and a very full page may only be read in part; the answer says so.
-- On pages read by OCR, chat also sends the complexity expressions (`O(...)`,
-  `Θ(...)`, `Ω(...)`) found in the PDF's own text, because OCR garbles them. One is
-  sent only with a passage that holds a garbled expression with the same
-  variables. Other formulas are not recovered, and the Search page still shows the
-  OCR text.
-- If you ask about complexity without naming a page and the passages found give
-  different ones, a warning lists them. It can also appear when you did name the
-  algorithm; check which expression belongs to it.
-- The passages just before and after the two best ones are sent too, as far as the
-  size limit allows, in place of lower-ranked ones.
-- Each question stands alone: follow-ups such as "and for contractors?" do not
-  see the earlier question.
-- Groq's free limits are small and can change (in December 2026: 10 requests a
-  minute, 100 a day, 8,000 tokens a minute). Long Bangla passages use many tokens.
-
-## Search limitations
-
-- Neither score is a percentage of correctness. Similarity usually falls between
-  0.7 and 1.0; the reranker score can be negative. Compare scores only within one
-  search.
-- **Banglish gets worse with reranking.** Bangla typed in English letters worked
-  poorly before, and the reranker lowers it further: in the small test set the
-  right passage came first for 1 of 16 such questions, against 4 to 8 without
-  reranking. Type in Bangla or English, or set `RERANKER_ENABLED=false`.
-- Bengali is not among the reranker's listed languages, although it did well on
-  the Bangla test questions.
-- Reranking makes a search take about 4 seconds instead of under 0.1 second, and
-  uses about 400 MB more memory (measured on a 2-core i5-6300U).
-- Keyword matching is exact: it does not link word forms such as "refund" and
-  "refunds", or ছুটি and ছুটির. Matching by meaning covers much of that.
-- Scanned PDFs and legacy Bijoy/SutonnyMJ fonts are not supported.
-- For broken Bengali PDF text, see [OCR](#ocr-for-damaged-bengali-pdfs-optional).
-- Bangla text extracted from PDFs can contain broken words. Some PDFs, for
-  example ones made with XeLaTeX, also have misplaced vowel signs and missing
-  spaces, and search works poorly on them. One proven repair is applied to the
-  copy used for search; the stored text is never changed.
-
-More: [ARCHITECTURE.md](ARCHITECTURE.md), [DEVELOPMENT.md](DEVELOPMENT.md),
-[docs/roadmap.md](docs/roadmap.md).
+Streaming answers with verified citations, an offline retrieval-quality benchmark, PostgreSQL and a Qdrant server for scale-out, full-scan OCR, account deletion and export, and browser tests.

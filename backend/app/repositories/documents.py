@@ -23,15 +23,30 @@ class DocumentRepository:
     def get(self, document_id: UUID) -> Document | None:
         return self.session.get(Document, document_id)
 
-    def list_page(self, limit: int, offset: int) -> tuple[Sequence[Document], int]:
+    def list_page(
+        self, limit: int, offset: int, owner_id: str | None = None
+    ) -> tuple[Sequence[Document], int]:
+        mine = [] if owner_id is None else [Document.owner_id == owner_id]
         query = (
             select(Document)
+            .where(*mine)
             .order_by(Document.uploaded_at.desc(), Document.id)
             .limit(limit)
             .offset(offset)
         )
-        total = self.session.scalar(select(func.count()).select_from(Document))
+        total = self.session.scalar(select(func.count()).select_from(Document).where(*mine))
         return self.session.scalars(query).all(), total or 0
+
+    def owned_ids(self, owner_id: str, requested: Sequence[UUID] | None = None) -> list[UUID]:
+        """Ids of this user's documents, limited to ``requested`` when given."""
+        query = select(Document.id).where(Document.owner_id == owner_id)
+        if requested:
+            query = query.where(Document.id.in_(requested))
+        return list(self.session.scalars(query))
+
+    def count_owned(self, owner_id: str) -> int:
+        query = select(func.count()).select_from(Document).where(Document.owner_id == owner_id)
+        return self.session.scalar(query) or 0
 
     def list_processing(self) -> Sequence[Document]:
         query = select(Document).where(Document.status == DocumentStatus.PROCESSING)

@@ -34,6 +34,33 @@ class Settings(BaseSettings):
     # Host headers the API answers to; blocks DNS-rebinding requests.
     allowed_hosts: Annotated[list[str], NoDecode] = ["localhost", "127.0.0.1"]
 
+    # Authentication. Tokens are verified on the server; the user id is the
+    # verified ``sub`` claim and is never taken from the request body or URL.
+    # HS256 secret (Supabase "JWT secret") and/or a JWKS URL for RS256/ES256 keys.
+    auth_jwt_secret: SecretStr | None = None
+    auth_jwks_url: str | None = None
+    auth_audience: str = "authenticated"
+    auth_issuer: str | None = None
+    # User ids (token ``sub``) allowed to run maintenance such as an index rebuild.
+    admin_user_ids: Annotated[list[str], NoDecode] = []
+
+    # Abuse protection, per signed-in user. Quotas reset each UTC day.
+    rate_limit_per_minute: int = Field(default=60, ge=1)
+    upload_daily_quota: int = Field(default=20, ge=0)
+    search_daily_quota: int = Field(default=200, ge=0)
+    chat_daily_quota: int = Field(default=30, ge=0)  # each one calls Groq
+    max_documents_per_user: int = Field(default=25, ge=1)
+
+    # Public read-only demo workspace (see ``python -m app.seed_demo``). Its
+    # documents belong to a reserved owner id that no real token may carry.
+    demo_enabled: bool = True
+    demo_owner_id: str = "demo-workspace"
+    demo_dir: Path = REPO_ROOT / "backend" / "demo_docs"
+    demo_rate_limit_per_minute: int = Field(default=20, ge=1)  # per client address
+    demo_chat_daily_per_ip: int = Field(default=10, ge=0)
+    demo_search_daily_per_ip: int = Field(default=60, ge=0)
+    demo_chat_daily_budget: int = Field(default=300, ge=0)  # all visitors together
+
     # Document ingestion. A relative DATA_DIR is taken from the repository root.
     data_dir: Path = REPO_ROOT / "backend" / "data"
     max_upload_mb: int = Field(default=10, ge=1, le=100)
@@ -48,6 +75,13 @@ class Settings(BaseSettings):
     embedding_batch_size: int = Field(default=4, ge=1, le=64)
     embedding_threads: int = Field(default=2, ge=1, le=16)
     indexing_worker: bool = True
+
+    # Which ONNX file of the model repository to load. The defaults are x86-64
+    # exports; on an ARM64 server pick a file that suits it (see docs/DEPLOYMENT.md)
+    # and run ``python -m app.check_deploy``. Changing a file changes the index
+    # fingerprint, so documents are indexed again.
+    embedding_model_file: str | None = None
+    reranker_model_file: str | None = None
 
     # Reorders the best hybrid results. See app/rag/reranking.py.
     reranker_enabled: bool = True
@@ -65,7 +99,7 @@ class Settings(BaseSettings):
     llm_model: str = "openai/gpt-oss-120b"
     chat_top_k: int = Field(default=5, ge=1, le=10)  # passages given to the model
 
-    @field_validator("cors_origins", "allowed_hosts", mode="before")
+    @field_validator("cors_origins", "allowed_hosts", "admin_user_ids", mode="before")
     @classmethod
     def split_origins(cls, value: object) -> object:
         """Accept a comma-separated string, e.g. ``CORS_ORIGINS=a,b``."""
@@ -83,6 +117,13 @@ class Settings(BaseSettings):
         # Below half the chunk size, every chunk is guaranteed to move forward.
         if self.chunk_overlap >= self.chunk_size // 2:
             raise ValueError("CHUNK_OVERLAP must be less than half of CHUNK_SIZE")
+        return self
+
+    @model_validator(mode="after")
+    def check_auth_configured(self) -> "Settings":
+        # Fail closed: a public deployment must never start without a way to verify users.
+        if self.environment == "production" and not (self.auth_jwt_secret or self.auth_jwks_url):
+            raise ValueError("Set AUTH_JWT_SECRET or AUTH_JWKS_URL when ENVIRONMENT=production")
         return self
 
     @property

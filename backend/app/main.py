@@ -12,9 +12,12 @@ from sqlalchemy.orm import sessionmaker
 from app import __version__
 from app.api.errors import register_error_handlers
 from app.api.router import api_router
+from app.core.auth import TokenVerifier
 from app.core.config import Settings, get_settings
+from app.core.ratelimit import RateLimiter
 from app.core.logging import configure_logging
 from app.core.middleware import RequestGuardMiddleware, add_request_logging
+from app.db.migrate import ensure_schema
 from app.db.session import build_engine
 from app.db.tables import Base
 from app.rag.embeddings import Embedder
@@ -29,6 +32,7 @@ from app.services.documents import DocumentService
 from app.services.indexing import Indexer, IndexWorker
 from app.services.ocr import OcrRunner
 from app.services.storage import FileStorage
+from app.services.usage import UsageService
 
 logger = logging.getLogger("app")
 
@@ -55,8 +59,10 @@ def create_app(
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         engine = build_engine(settings.sqlalchemy_url)
-        Base.metadata.create_all(engine)  # creates missing tables; no migrations yet
+        Base.metadata.create_all(engine)  # creates missing tables
+        ensure_schema(engine)  # adds columns that older databases lack
         app.state.session_factory = sessionmaker(engine, expire_on_commit=False)
+        app.state.usage = UsageService(app.state.session_factory)
         app.state.storage = FileStorage(settings.upload_dir)
         with app.state.session_factory() as session:
             DocumentService(session, app.state.storage, settings).recover()
@@ -106,6 +112,9 @@ def create_app(
         openapi_url=None if is_production else "/openapi.json",
     )
     app.state.settings = settings
+    app.state.verifier = TokenVerifier(settings)
+    app.state.rate_limiter = RateLimiter(settings.rate_limit_per_minute)
+    app.state.demo_rate_limiter = RateLimiter(settings.demo_rate_limit_per_minute)
     register_error_handlers(app)
     # The last middleware added is the outermost layer.
     app.add_middleware(
@@ -119,7 +128,7 @@ def create_app(
         CORSMiddleware,
         allow_origins=settings.cors_origins,
         allow_methods=["GET", "POST", "DELETE"],
-        allow_headers=["Content-Type"],
+        allow_headers=["Content-Type", "Authorization"],
     )
     app.include_router(api_router)
     return app

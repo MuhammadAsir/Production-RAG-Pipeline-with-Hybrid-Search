@@ -45,6 +45,9 @@ class Document(Base):
     file_size: Mapped[int] = mapped_column(BigInteger)
     status: Mapped[str] = mapped_column(String(16))
     uploaded_at: Mapped[datetime] = mapped_column(UTCDateTime, index=True)
+    # Verified token subject of the uploader. NULL only for rows that predate
+    # authentication; nobody can read those until ``python -m app.claim_legacy``.
+    owner_id: Mapped[str | None] = mapped_column(String(64), index=True)
     page_count: Mapped[int | None]
     pages_without_text: Mapped[int | None]
     error_message: Mapped[str | None] = mapped_column(String(500))
@@ -108,3 +111,14 @@ class VectorCleanup(Base):
 
     document_id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
     requested_at: Mapped[datetime] = mapped_column(UTCDateTime)
+
+
+class UsageCounter(Base):
+    """How many times a user did something today (UTC), for daily quotas."""
+
+    __tablename__ = "usage_counters"
+
+    owner_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    kind: Mapped[str] = mapped_column(String(16), primary_key=True)
+    day: Mapped[str] = mapped_column(String(10), primary_key=True)
+    count: Mapped[int] = mapped_column(default=0)

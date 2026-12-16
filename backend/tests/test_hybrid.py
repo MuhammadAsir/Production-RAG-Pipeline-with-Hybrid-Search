@@ -159,4 +159,8 @@ def test_keyword_search_covers_only_searchable_documents(client):
     assert search(client, "zanzibar")["results"][0]["keyword_score"] > 0
     client.delete(f"/api/documents/{document_id}")
     assert search(client, "zanzibar")["results"] == []
-    assert not client.app.state.keyword_index._lengths
+    other = add(client, "b.txt", b"Another file entirely.")  # a search syncs the index
+    drain(client)
+    assert all(r["keyword_score"] is None for r in search(client, "zanzibar")["results"])
+    held = {key[0] for key in client.app.state.keyword_index._lengths}
+    assert held == {other}

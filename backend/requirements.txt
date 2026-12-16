@@ -11,3 +11,4 @@ fastembed==0.9.1
 qdrant-client==1.20.1
 # Calls the Groq API.
 httpx==0.29.0
+pyjwt[crypto]==2.15.1

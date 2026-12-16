@@ -1,20 +1,22 @@
 import {
-  FileText,
+  GitBranch,
   LayoutDashboard,
   MessageSquare,
   Search,
+  FileText,
   type LucideIcon,
 } from "lucide-react";
 
 export interface NavItem {
   label: string;
-  href: "/" | "/documents" | "/search" | "/chat";
+  href: string;
   icon: LucideIcon;
 }
 
 export const NAV_ITEMS: NavItem[] = [
-  { label: "Dashboard", href: "/", icon: LayoutDashboard },
+  { label: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
   { label: "Documents", href: "/documents", icon: FileText },
-  { label: "Search", href: "/search", icon: Search },
   { label: "Chat", href: "/chat", icon: MessageSquare },
+  { label: "Search", href: "/search", icon: Search },
+  { label: "Pipeline", href: "/pipeline", icon: GitBranch },
 ];
