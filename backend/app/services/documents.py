@@ -35,7 +35,11 @@ class DocumentService:
         storage: FileStorage,
         settings: Settings,
         on_change: Callable[[], None] = lambda: None,  # wakes the index worker
+        owner_id: str | None = None,
     ) -> None:
+        # Requests always pass the verified user. None is for internal work
+        # (startup recovery) that has to see every document.
+        self.owner_id = owner_id
         self.on_change = on_change
         self.session = session
         self.storage = storage
@@ -48,6 +52,12 @@ class DocumentService:
         Invalid uploads raise and leave nothing behind. A valid file whose text
         cannot be extracted is kept with status ``failed`` and the reason.
         """
+        if self.owner_id is None:
+            raise RuntimeError("An upload needs an owner")
+        if self.repository.count_owned(self.owner_id) >= self.settings.max_documents_per_user:
+            raise AppError(
+                409, "document_limit", "Document limit reached. Delete one before uploading more."
+            )
         name = validation.sanitize_filename(filename)
         file_type = validation.detect_file_type(name, content_type)
         document_id = uuid4()
@@ -64,6 +74,7 @@ class DocumentService:
                 file_size=size,
                 status=DocumentStatus.PROCESSING,
                 uploaded_at=datetime.now(timezone.utc),
+                owner_id=self.owner_id,
             )
             # Record first, so a stored file never exists without a row.
             self.repository.add(document)
@@ -126,11 +137,12 @@ class DocumentService:
         self.session.commit()
 
     def list_page(self, limit: int, offset: int) -> tuple[Sequence[Document], int]:
-        return self.repository.list_page(limit, offset)
+        return self.repository.list_page(limit, offset, self.owner_id)
 
     def get(self, document_id: UUID) -> Document:
         document = self.repository.get(document_id)
-        if document is None:
+        # Someone else's document answers exactly like a missing one.
+        if document is None or (self.owner_id is not None and document.owner_id != self.owner_id):
             raise AppError(404, "document_not_found", "Document not found.")
         return document
 

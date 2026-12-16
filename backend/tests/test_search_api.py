@@ -4,6 +4,7 @@ from app.services.indexing import MAX_ATTEMPTS
 from tests.test_documents_api import PDF, TXT, upload
 
 # Shared fixtures: a manual-indexing app with a fake embedder.
+from tests.auth_helpers import bearer
 from tests.test_indexing import add, client, drain, embedder, make_due, settings  # noqa: F401
 
 REFUND = b"Refunds are accepted within thirty days."
@@ -80,6 +81,7 @@ def test_invalid_queries_are_rejected_without_echo(client):
 
 
 def test_search_without_model_or_store(client, embedder, monkeypatch):
+    add(client, "a.txt", REFUND)  # with no documents there is nothing to search
     embedder.installed = False
     response = find(client, "refunds")
     assert (response.status_code, response.json()["error"]["code"]) == (503, "model_unavailable")
@@ -134,7 +136,8 @@ def test_status_and_rebuild(client):
     status = client.get("/api/index/status").json()
     assert status["completed"] == 1 and status["model_available"] and status["store"] == "embedded"
 
-    response = client.post("/api/index/rebuild")
+    assert client.post("/api/index/rebuild").status_code == 403  # admins only
+    response = client.post("/api/index/rebuild", headers=bearer("admin"))
     assert (response.status_code, response.json()) == (202, {"queued": 1})
     assert client.get("/api/index/status").json()["pending"] == 1
     drain(client)

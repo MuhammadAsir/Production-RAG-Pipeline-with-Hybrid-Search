@@ -1,152 +1,165 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { MessageSquare, SendHorizontal } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Check, Copy, MessageSquare, SendHorizontal, Sparkles } from "lucide-react";
 import { ChatAnswer } from "@/components/chat/chat-answer";
+import { GENERIC_QUESTIONS, Suggestions } from "@/components/chat/suggestions";
 import { EmptyState } from "@/components/layout/empty-state";
+import { ScopePicker } from "@/components/workspace/scope-picker";
+import { useWorkspace } from "@/components/workspace/workspace-provider";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import {
-  askQuestion,
-  listDocuments,
-  type ChatResponse,
-  type DocumentItem,
-} from "@/lib/api";
+import type { ChatResponse, DemoQuestion } from "@/lib/api";
 
 interface Turn {
+  id: string;
   question: string;
-  /** Name of the chosen document; unset when all were asked. */
-  scope?: string;
   response?: ChatResponse;
   error?: string;
 }
 
-export function ChatPanel() {
+const STAGES = ["Searching passages…", "Reading the best matches…", "Writing the answer…"];
+
+function Thinking() {
+  const [stage, setStage] = useState(0);
+  useEffect(() => {
+    const timer = setInterval(() => setStage((s) => Math.min(s + 1, STAGES.length - 1)), 2500);
+    return () => clearInterval(timer);
+  }, []);
+  return (
+    <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
+      <span className="flex gap-0.5" aria-hidden>
+        {[0, 1, 2].map((i) => (
+          <span key={i} className="typing-dot size-1.5 rounded-full bg-primary" style={{ animationDelay: `${i * 0.18}s` }} />
+        ))}
+      </span>
+      {STAGES[stage]}
+    </p>
+  );
+}
+
+function CopyButton({ text }: { text: string }) {
+  const [done, setDone] = useState(false);
+  return (
+    <Button
+      variant="ghost"
+      size="xs"
+      onClick={() => {
+        void navigator.clipboard.writeText(text).then(() => {
+          setDone(true);
+          setTimeout(() => setDone(false), 1500);
+        });
+      }}
+    >
+      {done ? <Check aria-hidden /> : <Copy aria-hidden />}
+      {done ? "Copied" : "Copy"}
+    </Button>
+  );
+}
+
+export function ChatPanel({ suggest }: { suggest?: (filenames: string[]) => DemoQuestion[] }) {
+  const { api, ready, loaded } = useWorkspace();
   const [question, setQuestion] = useState("");
   const [turns, setTurns] = useState<Turn[]>([]);
   const [asking, setAsking] = useState(false);
-  const [documents, setDocuments] = useState<DocumentItem[]>([]);
-  const [documentId, setDocumentId] = useState("");
-
-  // Reloaded when the picker is used, so new and deleted documents show up.
-  const loadDocuments = useCallback(
-    () =>
-      listDocuments().then(
-        ({ items }) => setDocuments(items.filter((item) => item.status === "ready")),
-        () => {}, // asking a question reports connection problems
-      ),
-    [],
-  );
+  const [scope, setScope] = useState<string[]>([]);
+  const end = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    void loadDocuments();
-  }, [loadDocuments]);
+    const quiet = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    end.current?.scrollIntoView({ behavior: quiet ? "auto" : "smooth", block: "end" });
+  }, [turns]);
 
-  // A deleted document falls back to "All documents".
-  const selected = documents.find((item) => item.id === documentId);
+  // A deleted document drops out of the selection.
+  const chosen = scope.filter((id) => ready.some((d) => d.id === id));
 
-  async function submit(event: React.FormEvent) {
-    event.preventDefault();
-    const asked = question.trim();
+  async function ask(text: string) {
+    const asked = text.trim();
     if (!asked || asking) return;
+    const id = crypto.randomUUID();
     setAsking(true);
     setQuestion("");
-    const scope = selected?.original_filename;
-    setTurns((previous) => [...previous, { question: asked, scope }]);
-    let outcome: Turn;
+    setTurns((previous) => [...previous, { id, question: asked }]);
+    let outcome: Partial<Turn>;
     try {
-      const response = await askQuestion(asked, selected?.id);
-      outcome = { question: asked, scope, response };
+      outcome = { response: await api.ask(asked, chosen) };
     } catch (caught) {
-      const error = caught instanceof Error ? caught.message : "Chat failed.";
-      outcome = { question: asked, scope, error };
+      outcome = { error: caught instanceof Error ? caught.message : "Chat failed." };
       setQuestion((typed) => typed || asked); // ready to send again
     }
-    setTurns((previous) => [...previous.slice(0, -1), outcome]);
+    setTurns((previous) => previous.map((t) => (t.id === id ? { ...t, ...outcome } : t)));
     setAsking(false);
   }
 
+  const noDocuments = loaded && ready.length === 0;
+  const names = chosen.flatMap((id) => ready.find((d) => d.id === id)?.original_filename ?? []);
+  const custom = suggest?.(names) ?? [];
+  const items = custom.length ? custom : GENERIC_QUESTIONS;
+
   return (
-    <Card className="flex-1 justify-between gap-4">
-      {turns.length === 0 ? (
-        <div className="my-auto">
-          <EmptyState
-            icon={MessageSquare}
-            title="Ask your documents"
-            description="Answers are written only from your uploaded documents, with the passages they cite."
-          />
-        </div>
-      ) : (
-        <ol className="flex flex-col gap-6 px-4" aria-label="Conversation">
-          {turns.map((turn, index) => (
-            <li key={index} className="flex flex-col gap-2">
-              <p
-                dir="auto"
-                className="self-end rounded-lg bg-muted px-3 py-2 text-sm wrap-anywhere"
-              >
+    <div className="flex min-h-[60dvh] flex-1 flex-col gap-3">
+      <ScopePicker selected={chosen} onChange={setScope} />
+      <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto rounded-2xl border bg-card/40 p-4" aria-live="polite">
+        {turns.length === 0 ? (
+          <div className="m-auto flex flex-col items-center gap-5">
+            <EmptyState
+              icon={noDocuments ? MessageSquare : Sparkles}
+              title={noDocuments ? "Add a document to start" : "Ask your documents"}
+              description={noDocuments ? "Upload a PDF, text or Markdown file first." : "Answers come only from the documents, with page citations."}
+            />
+            {!noDocuments && <Suggestions items={items} onPick={(text) => void ask(text)} />}
+          </div>
+        ) : (
+          turns.map((turn) => (
+            <div key={turn.id} className="flex flex-col gap-3">
+              <p dir="auto" className="ml-auto max-w-[85%] rounded-2xl rounded-br-md bg-primary px-3.5 py-2 text-sm text-primary-foreground wrap-anywhere">
                 {turn.question}
               </p>
-              {turn.scope && (
-                <p className="self-end text-xs text-muted-foreground wrap-anywhere">
-                  In {turn.scope}
-                </p>
-              )}
-              {turn.response && <ChatAnswer response={turn.response} />}
-              {turn.error && (
-                <p role="alert" className="text-sm text-destructive">
-                  {turn.error}
-                </p>
-              )}
-              {!turn.response && !turn.error && (
-                <p role="status" className="text-sm text-muted-foreground">
-                  Reading your documents…
-                </p>
-              )}
-            </li>
-          ))}
-        </ol>
-      )}
-      <div className="flex flex-col gap-2 px-4">
-        <select
-          aria-label="Document to ask"
-          className="h-9 w-full rounded-lg border border-input bg-background px-2 text-sm"
-          value={selected?.id ?? ""}
-          onFocus={() => void loadDocuments()}
-          onChange={(event) => setDocumentId(event.target.value)}
-        >
-          <option value="">All documents</option>
-          {documents.map((item) => (
-            <option key={item.id} value={item.id}>
-              {item.original_filename}
-            </option>
-          ))}
-        </select>
-        <form onSubmit={submit} className="flex gap-2">
-          <Input
-            aria-label="Question"
-            placeholder="Ask in বাংলা or English…"
-            className="h-9 flex-1"
-            value={question}
-            maxLength={1000}
-            dir="auto"
-            onChange={(event) => setQuestion(event.target.value)}
-          />
-          <Button
-            type="submit"
-            size="icon-lg"
-            aria-label="Send"
-            disabled={asking || !question.trim()}
-          >
-            <SendHorizontal aria-hidden />
-          </Button>
-        </form>
-        <p className="text-xs text-muted-foreground">
-          Each question is answered on its own, and sends the best matching
-          passages, or those of a page you name, to Groq. Page numbers mean PDF
-          pages. Check important answers against the cited passages.
-        </p>
+              <div className="max-w-full rounded-2xl rounded-bl-md border bg-card p-4">
+                {turn.response ? (
+                  <>
+                    <ChatAnswer response={turn.response} />
+                    <div className="mt-2 flex justify-end"><CopyButton text={turn.response.answer} /></div>
+                  </>
+                ) : turn.error ? (
+                  <p role="alert" className="text-sm text-destructive">{turn.error}</p>
+                ) : (
+                  <Thinking />
+                )}
+              </div>
+            </div>
+          ))
+        )}
+        <div ref={end} />
       </div>
-    </Card>
+
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          void ask(question);
+        }}
+        className="flex items-end gap-2 rounded-2xl border bg-card p-2 focus-within:ring-3 focus-within:ring-ring/40"
+      >
+        <textarea
+          dir="auto"
+          rows={1}
+          value={question}
+          maxLength={2000}
+          disabled={noDocuments}
+          placeholder="Ask a question about your documents"
+          aria-label="Question"
+          onChange={(event) => setQuestion(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+              event.preventDefault();
+              void ask(question);
+            }
+          }}
+          className="max-h-40 min-h-9 flex-1 resize-none bg-transparent px-2 py-1.5 text-sm outline-none placeholder:text-muted-foreground"
+        />
+        <Button type="submit" size="icon-lg" disabled={asking || !question.trim() || noDocuments} aria-label="Send">
+          <SendHorizontal aria-hidden />
+        </Button>
+      </form>
+    </div>
   );
 }

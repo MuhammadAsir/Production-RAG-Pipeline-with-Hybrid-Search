@@ -85,7 +85,7 @@ NOT_FOUND = {
 
 # [1], [1, 2], and the 【1†L3】 style some models use. \d includes Bangla digits.
 _CITATION = re.compile(r"[\[【]\s*(\d+(?:\s*,\s*\d+)*)\s*(?:†[^\]】]*)?[\]】]")
-_BANGLA = re.compile("[ঀ-৿]")
+BANGLA = re.compile("[ঀ-৿]")
 
 
 def chat(
@@ -218,7 +218,7 @@ def _ambiguity(question: str, sources: list[SearchResult], formulas: Formulas) -
     if len(seen) < 2:
         return None
     listed = ", ".join(f"{e} ({w})" if w else e for e, w in list(seen.items())[:6])
-    if _BANGLA.search(question):
+    if BANGLA.search(question):
         return (
             f"এই উত্তরটিই একমাত্র উত্তর নাও হতে পারে: পাওয়া অংশগুলোতে ভিন্ন ভিন্ন কমপ্লেক্সিটি আছে: {listed}। "
             "নির্দিষ্ট অ্যালগরিদম জানতে চাইলে সেটির পৃষ্ঠা বা সমস্যার নাম দিন।"
@@ -254,7 +254,7 @@ def _about_pages(
     if chosen:
         answer, citations = answer_from(generator, request.question, chosen, pages, formulas)
     else:
-        language = "bangla" if _BANGLA.search(request.question) else "english"
+        language = "bangla" if BANGLA.search(request.question) else "english"
         answer, citations = NO_PAGE_TEXT[language].format(named), []
     return ChatResponse(
         answered=bool(citations),
@@ -312,7 +312,7 @@ def answer_from(
 
     The model only picks source numbers: filenames and pages come from the database.
     """
-    not_found = NOT_FOUND["bangla" if _BANGLA.search(question) else "english"], []
+    not_found = NOT_FOUND["bangla" if BANGLA.search(question) else "english"], []
     sources = _within_budget(results)
     if not sources:
         return not_found

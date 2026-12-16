@@ -1,10 +1,12 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 
-from app.api.routes import chat, documents, health, index, search
+from app.api.deps import get_current_user
+from app.api.routes import chat, demo, documents, health, index, search
 
 api_router = APIRouter(prefix="/api")
-api_router.include_router(health.router)
-api_router.include_router(documents.router)
-api_router.include_router(search.router)
-api_router.include_router(index.router)
-api_router.include_router(chat.router)
+api_router.include_router(health.router)  # public
+api_router.include_router(demo.router)  # public, read-only, rate limited
+# Authentication is attached here, so a new route cannot forget it.
+_signed_in = [Depends(get_current_user)]
+for module in (documents, search, index, chat):
+    api_router.include_router(module.router, dependencies=_signed_in)

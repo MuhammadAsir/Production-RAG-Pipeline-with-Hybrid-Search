@@ -1,104 +1,76 @@
 "use client";
 
 import { useState } from "react";
-import { Search, SearchX } from "lucide-react";
-import { EmptyState } from "@/components/layout/empty-state";
+import { Loader2, Search as SearchIcon } from "lucide-react";
 import { SearchResults } from "@/components/search/search-results";
+import { ScopePicker } from "@/components/workspace/scope-picker";
+import { useWorkspace } from "@/components/workspace/workspace-provider";
+import { EmptyState } from "@/components/layout/empty-state";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { searchDocuments, type SearchResponse } from "@/lib/api";
+import type { SearchResponse } from "@/lib/api";
 
-const LIMITS = [5, 10, 20];
+const TOP_K = 8;
 
 export function SearchPanel() {
+  const { api, ready, loaded } = useWorkspace();
   const [query, setQuery] = useState("");
-  const [limit, setLimit] = useState(LIMITS[0]);
-  const [response, setResponse] = useState<SearchResponse | null>(null);
+  const [scope, setScope] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [searching, setSearching] = useState(false);
+  const [outcome, setOutcome] = useState<{ query: string; response: SearchResponse } | null>(null);
+
+  const chosen = scope.filter((id) => ready.some((d) => d.id === id));
+  const noDocuments = loaded && ready.length === 0;
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
-    if (!query.trim() || searching) return;
-    setSearching(true);
+    const asked = query.trim();
+    if (!asked || busy) return;
+    setBusy(true);
     setError(null);
     try {
-      setResponse(await searchDocuments(query.trim(), limit));
+      setOutcome({ query: asked, response: await api.search(asked, TOP_K, chosen) });
     } catch (caught) {
-      setResponse(null);
       setError(caught instanceof Error ? caught.message : "Search failed.");
     }
-    setSearching(false);
+    setBusy(false);
   }
 
-  const waiting = response?.unindexed_documents ?? 0;
-
   return (
-    <>
-      <form onSubmit={submit} role="search" className="flex flex-col gap-2 sm:flex-row">
-        <Input
-          aria-label="Search query"
-          placeholder="Ask in বাংলা or English…"
-          className="h-9 flex-1"
-          value={query}
-          maxLength={1000}
-          dir="auto"
-          onChange={(event) => setQuery(event.target.value)}
-        />
-        <div className="flex gap-2">
-          <select
-            aria-label="Number of results"
-            className="h-9 rounded-lg border border-input bg-background px-2 text-sm"
-            value={limit}
-            onChange={(event) => setLimit(Number(event.target.value))}
-          >
-            {LIMITS.map((value) => (
-              <option key={value} value={value}>
-                {value} results
-              </option>
-            ))}
-          </select>
-          <Button type="submit" size="lg" disabled={searching || !query.trim()}>
-            <Search aria-hidden />
-            {searching ? "Searching…" : "Search"}
-          </Button>
-        </div>
-      </form>
-      <p className="text-xs text-muted-foreground">
-        Results combine matching by meaning and by exact words, then a second model
-        reorders them. Scores are not percentages of correctness: compare them only
-        within one search. Bangla typed in English letters works poorly.
-      </p>
-
-      {error && (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
-      )}
-      {waiting > 0 && (
-        <p role="status" className="text-sm text-muted-foreground">
-          {waiting === 1 ? "1 document is" : `${waiting} documents are`} not searchable
-          yet. See the Documents page.
-        </p>
-      )}
-      {response && response.results.length === 0 && (
-        <Card>
-          <EmptyState
-            icon={SearchX}
-            title="No results"
-            description="Upload documents and wait until they show as Searchable."
+    <div className="flex flex-col gap-4">
+      <form onSubmit={submit} className="flex gap-2">
+        <div className="relative flex-1">
+          <SearchIcon className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+          <Input
+            dir="auto"
+            value={query}
+            maxLength={500}
+            disabled={noDocuments}
+            placeholder="Search by meaning or exact words"
+            aria-label="Search query"
+            onChange={(event) => setQuery(event.target.value)}
+            className="h-10 pl-9"
           />
-        </Card>
+        </div>
+        <Button type="submit" size="lg" className="h-10 px-4" disabled={busy || !query.trim() || noDocuments}>
+          {busy && <Loader2 className="animate-spin" aria-hidden />}
+          Search
+        </Button>
+      </form>
+      <ScopePicker selected={chosen} onChange={setScope} />
+      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+      {outcome ? (
+        <SearchResults query={outcome.query} response={outcome.response} />
+      ) : (
+        !error && (
+          <EmptyState
+            icon={SearchIcon}
+            title={noDocuments ? "Add a document to search" : "Find the passage"}
+            description={noDocuments ? "Upload a PDF, text or Markdown file first." : "Each result shows the document and page it came from."}
+          />
+        )
       )}
-      {response && response.results.length > 0 && !response.reranked && (
-        <p role="status" className="text-sm text-muted-foreground">
-          Reranking is off or unavailable, so results are in hybrid search order.
-        </p>
-      )}
-      {response && response.results.length > 0 && (
-        <SearchResults results={response.results} />
-      )}
-    </>
+    </div>
   );
 }

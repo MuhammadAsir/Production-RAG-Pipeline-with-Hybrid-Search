@@ -5,9 +5,9 @@ Setup and run commands are in [README.md](README.md).
 ## Tools
 
 - Node.js 20.9 or newer, npm
-- Python 3.13
+- Python 3.12 or 3.13 (tests and the Docker image use 3.12)
 - Git
-- Docker Desktop (optional, later phases)
+- Docker (optional: production image, local Postgres/Qdrant)
 
 ## Dependencies
 
@@ -40,6 +40,18 @@ English-to-English and Bangla-to-Bangla must put the right passage in the top 3
 for 90% of queries, with dense, hybrid and reranked search. Cross-language, mixed
 and Banglish cases are only reported, as are first-place figures for each method.
 The set is small (16 topics), so treat it as a smoke test, not a benchmark.
+
+## Sign-in during development
+
+The workspace needs a Supabase project (free): copy `frontend/.env.example` to
+`frontend/.env.local` and fill the URL and anon key, and put the project's JWT
+secret in `.env` as `AUTH_JWT_SECRET`. Without them the workspace pages show
+"Sign-in is not set up", while `/demo` and the landing page still work. Seed the
+demo with `python -m app.seed_demo`. Backend tests sign their own tokens and need
+no Supabase.
+
+Security and demo tests: `tests/test_auth.py`, `tests/test_demo.py`,
+`tests/test_demo_docs.py`. Check a server with `python -m app.check_deploy`.
 
 ## Chat
 
@@ -127,6 +139,10 @@ defaults. Real environment variables take priority over the file.
 To point the frontend at another API address, copy `frontend/.env.example` to
 `frontend/.env.local`. `NEXT_PUBLIC_*` values are visible to anyone using the
 site, so never put a secret there.
+
+## Production
+
+See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). `infrastructure/docker-compose.prod.yml` runs the API and Caddy.
 
 ## Optional services
 

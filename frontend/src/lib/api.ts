@@ -1,4 +1,5 @@
 import { API_URL } from "@/lib/config";
+import { accessToken } from "@/lib/supabase";
 
 /** Mirrors backend/app/models/health.py. */
 export interface HealthStatus {
@@ -27,11 +28,13 @@ export interface IndexOverview {
   problem: string | null;
 }
 
+export type FileType = "pdf" | "txt" | "md";
+
 /** Mirrors backend/app/models/document.py. */
 export interface DocumentItem {
   id: string;
   original_filename: string;
-  file_type: "pdf" | "txt" | "md";
+  file_type: FileType;
   file_size: number;
   status: "processing" | "ready" | "failed";
   uploaded_at: string;
@@ -58,7 +61,7 @@ export interface SearchResult {
   rerank_score: number | null;
   document_id: string;
   filename: string;
-  file_type: "pdf" | "txt" | "md";
+  file_type: FileType;
   chunk_index: number;
   page_start: number | null;
   page_end: number | null;
@@ -105,6 +108,9 @@ export class ApiError extends Error {
   }
 }
 
+/** Sent when the server rejects the user's token, so the app can sign out. */
+export const SIGNED_OUT_EVENT = "ragflow:signed-out";
+
 const UNREACHABLE = "Could not reach the API. Check that the backend is running.";
 
 function toApiError(status: number, body: unknown): ApiError {
@@ -113,25 +119,43 @@ function toApiError(status: number, body: unknown): ApiError {
   return new ApiError(message ?? `Request failed with status ${status}.`, status);
 }
 
-async function request(path: string, init: RequestInit = {}): Promise<Response> {
+async function authHeader(signedIn: boolean): Promise<Record<string, string>> {
+  if (!signedIn) return {};
+  const token = await accessToken();
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
+function rejected(status: number, signedIn: boolean) {
+  if (status === 401 && signedIn && typeof window !== "undefined") {
+    window.dispatchEvent(new Event(SIGNED_OUT_EVENT));
+  }
+}
+
+async function request(
+  path: string,
+  init: RequestInit = {},
+  signedIn = true,
+): Promise<Response> {
   let response: Response;
   try {
     response = await fetch(`${API_URL}${path}`, {
       cache: "no-store",
       signal: AbortSignal.timeout(15000),
       ...init,
+      headers: { ...(await authHeader(signedIn)), ...init.headers },
     });
   } catch {
     throw new ApiError(UNREACHABLE);
   }
   if (!response.ok) {
+    rejected(response.status, signedIn);
     throw toApiError(response.status, await response.json().catch(() => null));
   }
   return response;
 }
 
 export async function getHealth(): Promise<HealthStatus> {
-  return (await request("/api/health")).json();
+  return (await request("/api/health", {}, false)).json();
 }
 
 export async function listDocuments(): Promise<DocumentList> {
@@ -162,57 +186,123 @@ export async function getIndexStatus(): Promise<IndexOverview> {
   return (await request("/api/index/status")).json();
 }
 
-export async function searchDocuments(
-  query: string,
-  topK: number,
-): Promise<SearchResponse> {
-  const response = await request("/api/search", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ query, top_k: topK }),
-    // The first search also loads the model.
-    signal: AbortSignal.timeout(60000),
-  });
-  return response.json();
-}
-
-/** Without a document id, every document is asked. */
-export async function askQuestion(
-  question: string,
-  documentId?: string,
-): Promise<ChatResponse> {
-  const response = await request("/api/chat", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      question,
-      document_ids: documentId ? [documentId] : undefined,
-    }),
-    // Search, then the model's reply.
-    signal: AbortSignal.timeout(90000),
-  });
-  return response.json();
-}
-
 /** Uses XMLHttpRequest because fetch cannot report upload progress. */
 export function uploadDocument(
   file: File,
   onProgress: (fraction: number) => void,
 ): Promise<DocumentItem> {
   return new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    xhr.open("POST", `${API_URL}/api/documents`);
-    xhr.responseType = "json";
-    xhr.upload.onprogress = (event) => {
-      if (event.lengthComputable) onProgress(event.loaded / event.total);
-    };
-    xhr.onload = () => {
-      if (xhr.status === 201) resolve(xhr.response as DocumentItem);
-      else reject(toApiError(xhr.status, xhr.response));
-    };
-    xhr.onerror = () => reject(new ApiError(UNREACHABLE));
-    const form = new FormData();
-    form.append("file", file);
-    xhr.send(form);
+    void accessToken().then((token) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", `${API_URL}/api/documents`);
+      if (token) xhr.setRequestHeader("Authorization", `Bearer ${token}`);
+      xhr.responseType = "json";
+      xhr.upload.onprogress = (event) => {
+        if (event.lengthComputable) onProgress(event.loaded / event.total);
+      };
+      xhr.onload = () => {
+        if (xhr.status === 201) resolve(xhr.response as DocumentItem);
+        else {
+          rejected(xhr.status, true);
+          reject(toApiError(xhr.status, xhr.response));
+        }
+      };
+      xhr.onerror = () => reject(new ApiError(UNREACHABLE));
+      const form = new FormData();
+      form.append("file", file);
+      xhr.send(form);
+    });
   });
+}
+
+/**
+ * What the chat, search and preview screens need. The signed-in workspace and the
+ * public demo implement it against different endpoints, so the screens are shared.
+ */
+export interface WorkspaceApi {
+  mode: "user" | "demo";
+  listDocuments(): Promise<DocumentList>;
+  search(query: string, topK: number, documentIds?: string[]): Promise<SearchResponse>;
+  ask(question: string, documentIds?: string[]): Promise<ChatResponse>;
+  /** The stored original, for preview. */
+  fetchFile(documentId: string): Promise<ArrayBuffer>;
+}
+
+function workspaceApi(mode: "user" | "demo"): WorkspaceApi {
+  const signedIn = mode === "user";
+  const base = signedIn ? "/api" : "/api/demo";
+  const json = { "Content-Type": "application/json" };
+  return {
+    mode,
+    async listDocuments() {
+      return (await request(`${base}/documents?limit=${signedIn ? 200 : 50}`, {}, signedIn)).json();
+    },
+    async search(query, topK, documentIds) {
+      const response = await request(
+        `${base}/search`,
+        {
+          method: "POST",
+          headers: json,
+          body: JSON.stringify({
+            query,
+            top_k: topK,
+            document_ids: documentIds?.length ? documentIds : undefined,
+          }),
+          // The first search also loads the model.
+          signal: AbortSignal.timeout(60000),
+        },
+        signedIn,
+      );
+      return response.json();
+    },
+    async ask(question, documentIds) {
+      const response = await request(
+        `${base}/chat`,
+        {
+          method: "POST",
+          headers: json,
+          body: JSON.stringify({
+            question,
+            document_ids: documentIds?.length ? documentIds : undefined,
+          }),
+          // Search, then the model's reply.
+          signal: AbortSignal.timeout(90000),
+        },
+        signedIn,
+      );
+      return response.json();
+    },
+    async fetchFile(documentId) {
+      const response = await request(
+        `${base}/documents/${encodeURIComponent(documentId)}/file`,
+        { signal: AbortSignal.timeout(60000) },
+        signedIn,
+      );
+      return response.arrayBuffer();
+    },
+  };
+}
+
+export const userApi = workspaceApi("user");
+export const demoApi = workspaceApi("demo");
+
+export interface DemoQuestion {
+  text: string;
+  kind: "fact" | "multi" | "page" | "table" | "bengali" | "absent";
+  expect: string;
+}
+
+export interface DemoManifest {
+  documents: {
+    file: string;
+    title: string;
+    language: "en" | "bn";
+    badge: string;
+    ocr?: boolean;
+    questions: DemoQuestion[];
+  }[];
+}
+
+export async function getDemoQuestions(): Promise<DemoManifest> {
+  return (await request("/api/demo/questions", {}, false)).json();
 }

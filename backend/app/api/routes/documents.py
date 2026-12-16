@@ -2,11 +2,13 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, Query, Request, UploadFile, status
+from fastapi.responses import FileResponse
 
-from app.api.deps import get_app_settings, get_document_service
+from app.api.deps import User, get_app_settings, get_document_service
 from app.core.config import Settings
 from app.models.document import DocumentDetail, DocumentList, DocumentRead
 from app.services.documents import DocumentService
+from app.services.files import stored_file
 
 router = APIRouter(prefix="/documents", tags=["documents"])
 Service = Annotated[DocumentService, Depends(get_document_service)]
@@ -14,7 +16,9 @@ Service = Annotated[DocumentService, Depends(get_document_service)]
 
 # Plain ``def`` routes run in a thread pool, so parsing does not block the server.
 @router.post("", response_model=DocumentRead, status_code=status.HTTP_201_CREATED)
-def upload_document(file: Annotated[UploadFile, File()], service: Service):
+def upload_document(file: Annotated[UploadFile, File()], service: Service, user: User, request: Request):
+    settings = request.app.state.settings
+    request.app.state.usage.consume(user.id, "upload", settings.upload_daily_quota)
     document = service.upload(file.filename, file.content_type, file.file)
     return service.describe([document])[0]
 
@@ -58,3 +62,9 @@ def run_ocr(document_id: UUID, request: Request, service: Service):
 @router.delete("/{document_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_document(document_id: UUID, service: Service) -> None:
     service.delete(document_id)
+
+
+@router.get("/{document_id}/file")
+def document_file(document_id: UUID, request: Request, service: Service) -> FileResponse:
+    """The stored original, for preview. Only its owner can fetch it."""
+    return stored_file(request, service.get(document_id))

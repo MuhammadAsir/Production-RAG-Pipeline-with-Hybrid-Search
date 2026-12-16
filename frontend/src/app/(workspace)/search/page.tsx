@@ -7,10 +7,7 @@ export const metadata: Metadata = { title: "Search" };
 export default function SearchPage() {
   return (
     <>
-      <PageHeader
-        title="Search"
-        description="Find passages in your documents by meaning, in Bangla or English."
-      />
+      <PageHeader title="Search" />
       <SearchPanel />
     </>
   );

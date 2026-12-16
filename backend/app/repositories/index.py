@@ -133,9 +133,13 @@ class IndexRepository:
             query = query.where(Document.id.in_(document_ids))
         return [tuple(row) for row in self.session.execute(query)]
 
-    def counts(self) -> dict[str, int]:
-        query = select(DocumentIndex.status, func.count()).group_by(DocumentIndex.status)
-        return dict(self.session.execute(query).all())
+    def counts(self, owner_id: str | None = None) -> dict[str, int]:
+        query = select(DocumentIndex.status, func.count())
+        if owner_id is not None:
+            query = query.join(Document, Document.id == DocumentIndex.document_id).where(
+                Document.owner_id == owner_id
+            )
+        return dict(self.session.execute(query.group_by(DocumentIndex.status)).all())
 
     def chunks(self, document_id: UUID) -> Sequence[tuple[int, str]]:
         query = (

@@ -7,10 +7,7 @@ export const metadata: Metadata = { title: "Chat" };
 export default function ChatPage() {
   return (
     <>
-      <PageHeader
-        title="Chat"
-        description="Ask questions about your documents."
-      />
+      <PageHeader title="Chat" />
       <ChatPanel />
     </>
   );
