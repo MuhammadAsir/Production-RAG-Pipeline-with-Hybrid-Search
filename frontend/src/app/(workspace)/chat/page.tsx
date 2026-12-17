@@ -1,14 +1,13 @@
 import type { Metadata } from "next";
-import { ChatPanel } from "@/components/chat/chat-panel";
-import { PageHeader } from "@/components/layout/page-header";
+import { Suspense } from "react";
+import { ChatWorkspace } from "@/components/chat/chat-workspace";
 
 export const metadata: Metadata = { title: "Chat" };
 
 export default function ChatPage() {
   return (
-    <>
-      <PageHeader title="Chat" />
-      <ChatPanel />
-    </>
+    <Suspense fallback={null}>
+      <ChatWorkspace />
+    </Suspense>
   );
 }

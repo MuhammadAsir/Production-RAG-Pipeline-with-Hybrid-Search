@@ -53,6 +53,12 @@ no Supabase.
 Security and demo tests: `tests/test_auth.py`, `tests/test_demo.py`,
 `tests/test_demo_docs.py`. Check a server with `python -m app.check_deploy`.
 
+## Chat history
+
+Run `supabase/migrations/20261217000000_chat_history.sql` once in the Supabase SQL editor ([docs/CHAT-HISTORY.md](docs/CHAT-HISTORY.md)).
+Frontend unit tests: `npm test` (pure helpers). The row-level-security test needs `pip install pgserver psycopg2-binary`
+and is skipped otherwise.
+
 ## Chat
 
 The default tests use a fake model: no key, network or quota. To try the real

@@ -123,7 +123,11 @@ def create_app(
         max_upload_bytes=settings.max_upload_bytes,
     )
     add_request_logging(app)
-    app.add_middleware(TrustedHostMiddleware, allowed_hosts=settings.allowed_hosts)
+    # Loopback names are always accepted: the container health check and local tools
+    # call the API as 127.0.0.1. A proxy never forwards those names from the internet.
+    app.add_middleware(
+        TrustedHostMiddleware, allowed_hosts=[*settings.allowed_hosts, "localhost", "127.0.0.1"]
+    )
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,

@@ -21,3 +21,5 @@
 - The UI has type checks, lint and a production build, but **no automated browser tests**, and it has not been tested on real devices. Use [QA-CHECKLIST.md](QA-CHECKLIST.md).
 - The PDF preview needs a modern browser; if it cannot draw a page the cited passage is still shown.
 - Light and dark themes exist; high-contrast mode is untested.
+- Chat history needs the SQL migration in Supabase; it is not saved in the public demo, and the sidebar has no cross-device live sync (reload to see chats made elsewhere).
+- Answers are not streamed; the "thinking" steps on screen are an estimate of the real stages, and the quick letter-by-letter reveal of a new answer is only a visual effect.

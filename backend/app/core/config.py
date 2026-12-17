@@ -15,6 +15,18 @@ from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
 
+DEVELOPMENT_LIMITS = {
+    "rate_limit_per_minute": 600,
+    "upload_daily_quota": 500,
+    "search_daily_quota": 5000,
+    "chat_daily_quota": 1000,
+    "demo_rate_limit_per_minute": 600,
+    "demo_chat_daily_per_ip": 1000,
+    "demo_search_daily_per_ip": 5000,
+    "demo_chat_daily_budget": 10000,
+}
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=REPO_ROOT / ".env",
@@ -56,7 +68,7 @@ class Settings(BaseSettings):
     demo_enabled: bool = True
     demo_owner_id: str = "demo-workspace"
     demo_dir: Path = REPO_ROOT / "backend" / "demo_docs"
-    demo_rate_limit_per_minute: int = Field(default=20, ge=1)  # per client address
+    demo_rate_limit_per_minute: int = Field(default=60, ge=1)  # per client address
     demo_chat_daily_per_ip: int = Field(default=10, ge=0)
     demo_search_daily_per_ip: int = Field(default=60, ge=0)
     demo_chat_daily_budget: int = Field(default=300, ge=0)  # all visitors together
@@ -117,6 +129,16 @@ class Settings(BaseSettings):
         # Below half the chunk size, every chunk is guaranteed to move forward.
         if self.chunk_overlap >= self.chunk_size // 2:
             raise ValueError("CHUNK_OVERLAP must be less than half of CHUNK_SIZE")
+        return self
+
+    @model_validator(mode="after")
+    def relax_limits_outside_production(self) -> "Settings":
+        """Abuse limits protect a public site. While developing, they only get in the way,
+        so limits you did not set yourself are generous unless ENVIRONMENT=production."""
+        if self.environment != "production":
+            for name, value in DEVELOPMENT_LIMITS.items():
+                if name not in self.model_fields_set:
+                    setattr(self, name, value)
         return self
 
     @model_validator(mode="after")

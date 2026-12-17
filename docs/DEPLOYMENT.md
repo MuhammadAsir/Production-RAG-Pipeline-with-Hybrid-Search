@@ -16,6 +16,18 @@ flowchart LR
 
 The API verifies tokens itself (HS256 secret or JWKS). It never calls Supabase per request, so a paused Supabase project stops *new sign-ins* but the public demo and already-issued tokens keep working until they expire.
 
+## Which parts can run on Vercel or Netlify
+
+| Part | Vercel / Netlify? | Why |
+| --- | --- | --- |
+| **Frontend** (this Next.js app) | **Yes, either.** Netlify supports Next.js 16 and Cache Components with no configuration; `netlify.toml` is included. Set Root Directory / base to `frontend`. | It is a normal Next.js app |
+| **Chat history, sign-in** | Yes, through Supabase directly from the browser | Row Level Security protects it |
+| **Python API** (extraction, OCR, embeddings, Qdrant, Groq) | **No, not as it is built.** | Vercel Functions allow 500 MB for Python, 2 GB memory on Hobby and 300 s, but they have no persistent disk, and this API keeps SQLite, embedded Qdrant, uploads and the models on disk in one process |
+
+So the API still needs a small always-on server (see below). Running it entirely on Vercel or Netlify would mean replacing the
+storage layer (Supabase Postgres with pgvector and storage, plus hosted embedding and reranking services), which changes retrieval quality
+and is a separate project, not a setting.
+
 ## Free-tier facts (checked 16 December 2026)
 
 Free plans change. Re-check each before relying on it. "Verified" means read on the provider's own page on that date.
@@ -55,7 +67,9 @@ The default model files are **x86-64 exports**: `onnx/model_qint8_avx512_vnni.on
 
 ## Steps
 
-### 1. Supabase (sign-in)
+### 1. Supabase (sign-in and chat history)
+
+0. After creating the project, run the chat-history SQL once: see [CHAT-HISTORY.md](CHAT-HISTORY.md).
 
 1. Create a project. Under **Authentication > Providers**, keep Email enabled. Decide whether to require email confirmation (default on). Under **Authentication > URL Configuration**, add your Vercel URL as the site URL and redirect URL.
 2. Copy: project URL, **anon** key, and the **JWT secret** (Project Settings > API). The anon key goes to Vercel. The JWT secret goes **only** to the server.
@@ -100,7 +114,9 @@ docker compose -f $F restart backend
 
 Caddy gets a Let's Encrypt certificate automatically on first request to the domain. Restart behaviour: both containers use `restart: unless-stopped`, and Docker starts on boot.
 
-### 3. Frontend on Vercel
+### 3. Frontend on Vercel (or Netlify)
+
+Netlify works the same way: connect the repository and set the same three variables; `netlify.toml` sets the base folder.
 
 1. Import the repository, set **Root Directory** to `frontend`.
 2. Environment variables (these are public):
@@ -131,6 +147,7 @@ Tick every box on the live URLs. Do not write "deployed" in the README until the
 - [ ] A request to `/api/documents` without a token returns 401.
 - [ ] Register, sign in, upload a PDF, wait for **Searchable**, ask a question, open a citation and see the cited page.
 - [ ] A second account cannot see the first account's document (list, file, search, chat).
+- [ ] Chat history: ask a question, it appears in the sidebar, survives a refresh, and a second account does not see it.
 - [ ] `/demo` works when signed out: ask a suggested question, open its citation.
 - [ ] Demo limits: after the per-visitor chat limit the API answers 429.
 - [ ] `docker compose restart` and a server reboot both leave documents and index intact.
