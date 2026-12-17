@@ -1,11 +1,4 @@
-import {
-  GitBranch,
-  LayoutDashboard,
-  MessageSquare,
-  Search,
-  FileText,
-  type LucideIcon,
-} from "lucide-react";
+import { FileText, GitBranch, LayoutDashboard, Search, type LucideIcon } from "lucide-react";
 
 export interface NavItem {
   label: string;
@@ -13,10 +6,10 @@ export interface NavItem {
   icon: LucideIcon;
 }
 
+// Chat is reached through "New chat" and the saved-chats list, not a nav link.
 export const NAV_ITEMS: NavItem[] = [
   { label: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
   { label: "Documents", href: "/documents", icon: FileText },
-  { label: "Chat", href: "/chat", icon: MessageSquare },
   { label: "Search", href: "/search", icon: Search },
   { label: "Pipeline", href: "/pipeline", icon: GitBranch },
 ];

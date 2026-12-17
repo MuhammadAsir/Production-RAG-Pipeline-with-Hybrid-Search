@@ -19,6 +19,12 @@ export default function PdfViewer({
   const box = useRef<HTMLDivElement>(null);
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null);
   const [page, setPage] = useState(initialPage);
+  const [askedPage, setAskedPage] = useState(initialPage);
+  // A new citation on the same document jumps to its page without reloading the file.
+  if (askedPage !== initialPage) {
+    setAskedPage(initialPage);
+    setPage(pdf ? Math.min(Math.max(1, initialPage), pdf.numPages) : initialPage);
+  }
   const [width, setWidth] = useState(0);
   const [busy, setBusy] = useState(true);
 
@@ -42,7 +48,7 @@ export default function PdfViewer({
       cancelled = true;
       void task?.destroy();
     };
-  }, [data, initialPage, onFailed]);
+  }, [data, onFailed]); // eslint-disable-line react-hooks/exhaustive-deps -- the first page is set once, below
 
   useEffect(() => {
     const element = box.current;

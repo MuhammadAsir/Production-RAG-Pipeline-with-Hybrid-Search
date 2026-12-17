@@ -7,6 +7,7 @@ import { ChatPanel } from "@/components/chat/chat-panel";
 import { Brand } from "@/components/layout/brand";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
 import { SearchPanel } from "@/components/search/search-panel";
+import { SourceDock } from "@/components/workspace/source-viewer";
 import { useWorkspace } from "@/components/workspace/workspace-provider";
 import { buttonVariants } from "@/components/ui/button";
 import { getDemoQuestions, type DemoManifest, type DemoQuestion } from "@/lib/api";
@@ -44,7 +45,8 @@ export function DemoWorkspace() {
   );
 
   return (
-    <div className="mx-auto flex min-h-dvh w-full max-w-5xl flex-col gap-5 px-4 py-4 md:py-6">
+    <div className="flex">
+    <div className="mx-auto flex min-h-dvh w-full min-w-0 max-w-5xl flex-col gap-5 px-4 py-4 md:py-6">
       <header className="flex items-center gap-3">
         <Brand />
         <span className="inline-flex items-center gap-1 rounded-full bg-accent px-2.5 py-1 text-xs text-accent-foreground">
@@ -65,9 +67,19 @@ export function DemoWorkspace() {
         ))}
       </ol>
 
-      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+      {!loaded && (
+        <p className="text-sm text-muted-foreground" role="status">Loading the sample documents…</p>
+      )}
+      {error && (
+        <p role="alert" className="text-sm text-destructive">
+          {error} Make sure the API is running, then reload this page.
+        </p>
+      )}
       {loaded && !error && documents.length === 0 && (
-        <p className="text-sm text-muted-foreground">The sample documents have not been loaded on this server yet.</p>
+        <p className="text-sm text-muted-foreground">
+          The sample documents have not been loaded on this server yet. An administrator can add
+          them with “python -m app.seed_demo”.
+        </p>
       )}
 
       <ul className="flex gap-3 overflow-x-auto pb-1" aria-label="Sample documents">
@@ -119,6 +131,8 @@ export function DemoWorkspace() {
       <p className="text-center text-xs text-muted-foreground">
         Shared demo: questions are limited per visitor. Answers use only these sample documents.
       </p>
+    </div>
+    <SourceDock />
     </div>
   );
 }

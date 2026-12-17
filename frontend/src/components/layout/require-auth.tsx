@@ -18,7 +18,7 @@ export function RequireAuth({ children }: { children: React.ReactNode }) {
 
   if (!configured) {
     return (
-      <div className="mx-auto my-auto flex max-w-md flex-col items-center gap-3 text-center">
+      <div className="mx-auto flex min-h-dvh max-w-md flex-col items-center justify-center gap-3 px-4 text-center">
         <ShieldAlert className="size-8 text-warning" aria-hidden />
         <h1 className="text-lg font-semibold">Sign-in is not set up</h1>
         <p className="text-sm text-muted-foreground">
@@ -32,7 +32,7 @@ export function RequireAuth({ children }: { children: React.ReactNode }) {
   }
   if (loading || !session) {
     return (
-      <div className="m-auto flex items-center gap-2 text-sm text-muted-foreground" role="status">
+      <div className="flex min-h-dvh items-center justify-center gap-2 text-sm text-muted-foreground" role="status">
         <Loader2 className="size-4 animate-spin" aria-hidden /> Loading…
       </div>
     );

@@ -26,6 +26,8 @@ Upload PDFs, text and Markdown, search them by meaning *and* exact words, and se
 | **Grounded answers** | Groq `openai/gpt-oss-120b` may use only the retrieved passages, or says it cannot answer |
 | **Page citations** | Numbered sources open the original PDF at the cited page, with the passage shown |
 | **Bengali + OCR** | Bengali tokenization; damaged Bengali PDF pages can be re-read with Tesseract |
+| **Chat history** | Saved per user in Supabase with a ChatGPT-style sidebar: pinned and recent chats, View all, rename, pin, delete, and Ctrl/Cmd+K search |
+| **Side-by-side evidence** | Click a citation (or hover it for a preview) and the original page opens next to the answer |
 | **Private by default** | Sign-in, per-user documents and search, rate limits and quotas |
 | **Recruiter demo** | Read-only sample workspace with four documents and ready-made questions, no sign-up |
 | **Visual pipeline** | An interactive view of every stage, plus a live rank-fusion example |
@@ -92,7 +94,7 @@ Some PDFs show Bengali correctly but store it scrambled. Such pages are flagged 
 
 ## Deployment
 
-Frontend on Vercel Hobby, API on one small Linux server with Docker and Caddy, sign-in by Supabase. The guide includes the free-tier limits as read on 16 December 2026 (including Oracle's reported cut to 2 OCPU / 12 GB, idle-instance reclamation and Supabase's weekly pause) and an ARM64 model-file warning: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). `python -m app.check_deploy` verifies a server before you publish.
+Frontend on Vercel Hobby or Netlify (both support this Next.js version), API on one small Linux server with Docker and Caddy, sign-in and chat history in Supabase. The Python API cannot run on Vercel or Netlify functions as built: it needs a persistent disk. The guide includes the free-tier limits as read on 16 December 2026 (including Oracle's reported cut to 2 OCPU / 12 GB, idle-instance reclamation and Supabase's weekly pause) and an ARM64 model-file warning: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). `python -m app.check_deploy` verifies a server before you publish.
 
 ## Environment variables
 
@@ -106,10 +108,11 @@ Supabase issues the token; the API verifies it on every request and takes the us
 
 | Check | Result |
 | --- | --- |
-| Backend (`pytest`) | **353 passed**, 20 deselected (they need the real models or a Groq key) |
+| Backend (`pytest`) | **356 passed**, plus **7 row-level-security tests** when `pgserver` is installed; 20 deselected (they need the real models or a Groq key) |
 | Security tests | cross-user access, forged and expired tokens, algorithm confusion, quotas, rate limits, demo isolation, legacy-database upgrade |
 | Real-HTTP smoke test | run once against a production-mode server: auth, 404 isolation, demo, file preview, CORS, host check |
-| Frontend | `typecheck`, `lint` and `next build` pass |
+| Frontend | `typecheck`, `lint`, `next build` and `npm test` (history helpers) pass |
+| Chat-history database rules | Run on a real PostgreSQL: another user can neither read nor change your chats |
 | Browser / device testing | **not done**; follow [docs/QA-CHECKLIST.md](docs/QA-CHECKLIST.md) |
 | Live deployment | **not done** |
 

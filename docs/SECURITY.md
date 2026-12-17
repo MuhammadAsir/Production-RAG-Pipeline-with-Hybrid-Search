@@ -25,6 +25,12 @@ RAGFlow is meant to be public, so the backend assumes every request is hostile.
 - Limits: per-address request rate, per-address daily search/chat caps, and one daily Groq budget shared by all visitors.
 - Behind a proxy the address comes from `X-Forwarded-For`. Uvicorn only trusts it from the proxy (`--forwarded-allow-ips`); the compose file keeps the API unreachable except through Caddy.
 
+## Chat history
+
+Chats are stored in Supabase and read by the browser directly, so Row Level Security is the only barrier. The policies and a
+real-PostgreSQL test are described in [CHAT-HISTORY.md](CHAT-HISTORY.md). Saved turns include the cited passage text, which is
+document content: treat the Supabase project as holding private data.
+
 ## Abuse limits
 
 Per signed-in user: requests per minute, daily upload, search and chat quotas, and a document cap. Quotas live in the database and survive restarts; the per-minute limiter is in memory and resets on restart (one process).

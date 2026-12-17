@@ -11,12 +11,14 @@ import {
   Sparkles,
   Telescope,
 } from "lucide-react";
-import { CitationExample } from "@/components/landing/citation-example";
+import { AnswerTheater } from "@/components/landing/answer-theater";
+import { Constellation } from "@/components/landing/constellation";
 import { HeroVisual } from "@/components/landing/hero-visual";
 import { PipelineViz } from "@/components/landing/pipeline";
 import { RetrievalViz } from "@/components/landing/retrieval-viz";
 import { Section } from "@/components/landing/section";
 import { Brand } from "@/components/layout/brand";
+import { SpotlightCard } from "@/components/ui/spotlight-card";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -55,7 +57,8 @@ export default function LandingPage() {
       <main className="flex-1">
         <div className="relative overflow-hidden">
           <div className="bg-grid pointer-events-none absolute inset-0" aria-hidden />
-          <div className="glow pointer-events-none absolute -top-40 left-1/2 size-[44rem] -translate-x-1/2 opacity-50" aria-hidden />
+          <div className="aurora" aria-hidden />
+          <Constellation className="pointer-events-none absolute inset-0 size-full opacity-60 [mask-image:radial-gradient(ellipse_80%_70%_at_50%_40%,#000_30%,transparent_100%)]" />
           <div className="relative mx-auto grid max-w-5xl items-center gap-8 px-4 py-16 md:grid-cols-2 md:py-24">
             <div className="space-y-6">
               <h1 className="text-4xl leading-tight font-semibold tracking-tight text-balance md:text-5xl">
@@ -93,9 +96,11 @@ export default function LandingPage() {
         <Section id="capabilities" title="Built for trustworthy answers">
           <ul className="grid grid-cols-2 gap-3 md:grid-cols-3">
             {CAPABILITIES.map(({ icon: Icon, label }) => (
-              <li key={label} className="flex items-center gap-3 rounded-xl border bg-card/60 px-4 py-3 text-sm">
-                <Icon className="size-4 shrink-0 text-primary" aria-hidden />
-                {label}
+              <li key={label}>
+                <SpotlightCard className="flex items-center gap-3 px-4 py-3.5 text-sm">
+                  <Icon className="size-4 shrink-0 text-primary" aria-hidden />
+                  {label}
+                </SpotlightCard>
               </li>
             ))}
           </ul>
@@ -106,7 +111,7 @@ export default function LandingPage() {
         </Section>
 
         <Section id="citations" title="Every answer points to its source">
-          <CitationExample />
+          <AnswerTheater />
         </Section>
 
         <Section id="pipeline" title="Under the hood">

@@ -1,7 +1,8 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
-import { SourceViewer, type SourceRef } from "@/components/workspace/source-viewer";
+import { SourceSheet, type SourceRef } from "@/components/workspace/source-viewer";
+import { useMediaQuery } from "@/lib/use-media-query";
 import { demoApi, userApi, type DocumentItem, type WorkspaceApi } from "@/lib/api";
 
 interface WorkspaceState {
@@ -15,6 +16,11 @@ interface WorkspaceState {
   error: string | null;
   reload(): Promise<void>;
   openSource(source: SourceRef): void;
+  /** The cited source being shown, if any. */
+  source: SourceRef | null;
+  /** True when there is room to show it beside the page instead of in a drawer. */
+  docked: boolean;
+  closeSource(): void;
 }
 
 const WorkspaceContext = createContext<WorkspaceState | null>(null);
@@ -33,6 +39,7 @@ export function WorkspaceProvider({
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [source, setSource] = useState<SourceRef | null>(null);
+  const docked = useMediaQuery("(min-width: 1280px)");
 
   const reload = useCallback(
     () =>
@@ -56,6 +63,22 @@ export function WorkspaceProvider({
     void reload();
   }, [reload]);
 
+  // Re-check while documents are still being prepared, so the status dots turn green
+  // without a refresh. Slower in the demo, whose requests are limited per visitor.
+  const working = documents.some(
+    (item) =>
+      item.status === "processing" ||
+      item.index?.status === "pending" ||
+      item.index?.status === "indexing" ||
+      item.ocr?.status === "pending" ||
+      item.ocr?.status === "running",
+  );
+  useEffect(() => {
+    if (!working) return;
+    const timer = setInterval(() => void reload(), mode === "demo" ? 6000 : 3000);
+    return () => clearInterval(timer);
+  }, [working, mode, reload]);
+
   const value = useMemo(
     () => ({
       api,
@@ -67,14 +90,17 @@ export function WorkspaceProvider({
       error,
       reload,
       openSource: setSource,
+      source,
+      docked,
+      closeSource: () => setSource(null),
     }),
-    [api, documents, total, maxUploadBytes, loaded, error, reload],
+    [api, documents, total, maxUploadBytes, loaded, error, reload, source, docked],
   );
 
   return (
     <WorkspaceContext.Provider value={value}>
       {children}
-      <SourceViewer api={api} source={source} onClose={() => setSource(null)} />
+      <SourceSheet api={api} source={docked ? null : source} onClose={() => setSource(null)} />
     </WorkspaceContext.Provider>
   );
 }
